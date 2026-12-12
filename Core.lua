@@ -1,0 +1,284 @@
+-- Core: namespace, safe API calls, secret guards, identity, events, SavedVariables, slash command.
+local ADDON, ns = ...
+local L = ns.L
+
+ns.PREFIX = "Cachetedad"   -- our own addon-message prefix (<= 16 chars)
+ns.PROTO = 1               -- wire protocol; bump on incompatible payload changes
+ns.VERSION = "0.1.0"
+
+ns.diag = {}
+function ns.Count(name, n) ns.diag[name] = (ns.diag[name] or 0) + (n or 1) end
+
+-- Calls an API that may be missing or may error on Forever; nil instead of an error.
+local function passOk(ok, ...)
+	if ok then return ... end
+	ns.Count("apiError")
+	ns.lastApiError = tostring((...))
+	return nil
+end
+function ns.Call(fn, ...)
+	if type(fn) ~= "function" then return nil end
+	return passOk(pcall(fn, ...))
+end
+
+-- Secret values (Forever / Midnight API) cannot be compared, concatenated or used as keys.
+local issecret = _G.issecretvalue
+function ns.IsSecret(v)
+	if type(issecret) ~= "function" then return false end
+	local ok, res = pcall(issecret, v)
+	return ok and res == true
+end
+function ns.Clean(v)
+	if ns.IsSecret(v) then return nil end
+	return v
+end
+
+do
+	local get = (C_AddOns and C_AddOns.GetAddOnMetadata) or _G.GetAddOnMetadata
+	local v = ns.Call(get, ADDON, "Version")
+	if type(v) == "string" and v ~= "" then ns.VERSION = v end
+end
+
+function ns.Print(msg)
+	local chat = _G.DEFAULT_CHAT_FRAME
+	if chat then chat:AddMessage("|cff66bbffCachetedad|r: " .. tostring(msg)) end
+end
+
+---------------------------------------------------------------------------
+-- Identity. Forever names have a first name and a surname ("Morlhug Felcoil"); chat and the
+-- roster may give "Morlhug-Felcoil" or "Morlhug Felcoil-Realm". One normalizer for all of them.
+-- Returns key (lowercase, used everywhere as the id), display ("Morlhug Felcoil").
+---------------------------------------------------------------------------
+function ns.NameKey(raw)
+	if type(raw) ~= "string" or ns.IsSecret(raw) then return nil end
+	local s = (raw:gsub("^%s+", ""):gsub("%s+$", ""))
+	if s == "" then return nil end
+	if s:find(" ", 1, true) then
+		s = (s:gsub("%-[^%s]*$", ""))   -- "First Surname-Realm" -> "First Surname"
+	else
+		s = (s:gsub("%-", " "))           -- "First-Surname" -> "First Surname"
+	end
+	return s:lower(), s
+end
+
+-- "Morlhug Felcoil" -> "Morlhug", "Felcoil"
+function ns.SplitName(display)
+	if type(display) ~= "string" then return "?", "" end
+	local first, rest = display:match("^(%S+)%s+(.+)$")
+	return first or display, rest or ""
+end
+
+---------------------------------------------------------------------------
+-- Events: one frame; internal messages use the same bus with an "HMD_" prefix.
+---------------------------------------------------------------------------
+local frame = CreateFrame("Frame")
+ns.eventFrame = frame
+local handlers = {}
+
+function ns.On(event, fn)
+	local list = handlers[event]
+	if not list then
+		list = {}
+		handlers[event] = list
+		if event:sub(1, 4) ~= "HMD_" then pcall(frame.RegisterEvent, frame, event) end
+	end
+	list[#list + 1] = fn
+end
+
+function ns.Fire(event, ...)
+	local list = handlers[event]
+	if not list then return end
+	for i = 1, #list do
+		local ok, err = pcall(list[i], ...)
+		if not ok then
+			ns.Count("luaError")
+			ns.lastError = tostring(err)
+			local eh = _G.geterrorhandler and _G.geterrorhandler()
+			if eh then pcall(eh, err) end
+		end
+	end
+end
+
+frame:SetScript("OnEvent", function(_, event, ...) ns.Fire(event, ...) end)
+
+function ns.After(sec, fn)
+	C_Timer.After(sec, function()
+		local ok, err = pcall(fn)
+		if not ok then ns.Count("luaError"); ns.lastError = tostring(err) end
+	end)
+end
+
+-- Runs fn once, sec seconds after the first call; later calls in the window are merged.
+local debouncing = {}
+function ns.Debounce(key, sec, fn)
+	if debouncing[key] then return end
+	debouncing[key] = true
+	ns.After(sec, function()
+		debouncing[key] = nil
+		fn()
+	end)
+end
+
+function ns.Now()
+	return ns.Call(_G.GetServerTime) or (time and time()) or 0
+end
+
+---------------------------------------------------------------------------
+-- SavedVariables (account-wide). Everything synced lives under guilds[guildKey].
+---------------------------------------------------------------------------
+function ns.InitDB()
+	local db = _G.CachetedadDB
+	if type(db) ~= "table" then db = {}; _G.CachetedadDB = db end
+	db.schema = db.schema or 1
+	db.guilds = db.guilds or {}
+	db.chars = db.chars or {}      -- this account's characters: key -> { g = guildKey, n = display }
+	db.main = db.main or {}        -- guildKey -> main character key of this account
+	db.settings = db.settings or {}
+	ns.db = db
+	return db
+end
+
+function ns.GuildDB(gk)
+	gk = gk or ns.guildKey
+	if not (gk and ns.db) then return nil end
+	local g = ns.db.guilds[gk]
+	if not g then
+		g = {}
+		ns.db.guilds[gk] = g
+	end
+	g.recs = g.recs or {}
+	g.recs.p = g.recs.p or {}   -- profile
+	g.recs.i = g.recs.i or {}   -- inventory: bags, bank, worn
+	g.recs.r = g.recs.r or {}   -- recipes
+	g.vers = g.vers or {}       -- key -> { v = version, at = time }
+	g.sigs = g.sigs or {}       -- own content signatures: coll .. key -> sig
+	return g
+end
+
+-- Reads the guild name; fires HMD_GUILD(guildKey) when it becomes known or changes.
+function ns.RefreshGuild()
+	local name
+	if ns.Call(_G.IsInGuild) then name = ns.Clean(ns.Call(_G.GetGuildInfo, "player")) end
+	local gk
+	if type(name) == "string" and name ~= "" then
+		local realm = ns.Clean(ns.Call(_G.GetNormalizedRealmName)) or ""
+		gk = name:lower() .. "@" .. tostring(realm):lower()
+		ns.guildName = name
+	end
+	if gk ~= ns.guildKey then
+		ns.guildKey = gk
+		ns.Fire("HMD_GUILD", gk)
+	end
+	return gk
+end
+
+-- Own character. The key may be refined once the roster is known (see Roster.lua).
+function ns.InitMe()
+	local raw = ns.Call(_G.GetUnitName, "player", true) or ns.Call(_G.UnitName, "player")
+	local key, display = ns.NameKey(raw)
+	if not key then return end
+	local _, classFile = ns.Call(_G.UnitClass, "player")
+	ns.me = { key = key, display = display, class = classFile }
+end
+
+function ns.SetMeKey(key, display)
+	if not (ns.me and key) or ns.me.key == key then return end
+	ns.me.key, ns.me.display = key, display or ns.me.display
+	ns.Fire("HMD_ME", key)
+end
+
+---------------------------------------------------------------------------
+-- Slash command
+---------------------------------------------------------------------------
+ns.commands = {}
+
+function ns.Slash(msg)
+	msg = type(msg) == "string" and msg or ""
+	local cmd, rest = msg:match("^%s*(%S*)%s*(.-)%s*$")
+	cmd = (cmd or ""):lower()
+	local fn = ns.commands[cmd]
+	if fn then fn(rest or "") else ns.Print(L.HELP) end
+end
+
+_G.SLASH_CACHETEDAD1 = "/kht"
+_G.SlashCmdList = _G.SlashCmdList or {}
+_G.SlashCmdList.CACHETEDAD = function(msg) ns.Slash(msg) end
+
+ns.commands.help = function() ns.Print(L.HELP) end
+ns.commands.ayuda = ns.commands.help
+
+-- /kht diag: counters of sent / received / rejected and the current state.
+ns.commands.diag = function()
+	ns.Print(L.DIAG_TITLE .. " " .. ns.VERSION)
+	local keys = {}
+	for k in pairs(ns.diag) do keys[#keys + 1] = k end
+	table.sort(keys)
+	local parts = {}
+	for _, k in ipairs(keys) do parts[#parts + 1] = k .. "=" .. tostring(ns.diag[k]) end
+	ns.Print(#parts > 0 and table.concat(parts, "  ") or "-")
+	if ns.Net then ns.Print(ns.Net.Status()) end
+	if ns.Sync then ns.Print(ns.Sync.Status()) end
+	local upd = _G.UpdateAddOnMemoryUsage
+	local mem = _G.GetAddOnMemoryUsage or (C_AddOns and C_AddOns.GetAddOnMemoryUsage)
+	if upd and mem then
+		ns.Call(upd)
+		local kb = ns.Call(mem, ADDON)
+		if type(kb) == "number" then ns.Print(("memory=%.0f KB"):format(kb)) end
+	end
+	if ns.lastError then ns.Print("lastError=" .. ns.lastError) end
+	if ns.lastApiError then ns.Print("lastApiError=" .. ns.lastApiError) end
+end
+
+-- /kht probe: which Forever APIs exist (for the in-game test).
+ns.commands.probe = function()
+	local function has(path)
+		local v = _G
+		for part in path:gmatch("[^%.]+") do
+			if type(v) ~= "table" then return false end
+			v = v[part]
+		end
+		return v ~= nil
+	end
+	local list = {
+		"C_EncodingUtil.SerializeCBOR", "C_EncodingUtil.CompressString", "C_EncodingUtil.EncodeBase64",
+		"C_ChatInfo.SendAddonMessage", "Enum.SendAddonMessageResult", "C_ChatInfo.InChatMessagingLockdown",
+		"C_ChatInfo.AreOutgoingAddonChatMessagesRestricted", "issecretvalue", "GetGuildRosterLastOnline",
+		"GetProfessions", "GetProfessionInfo", "C_TradeSkillUI.GetAllRecipeIDs", "C_TradeSkillUI.GetRecipeSchematic",
+		"C_TradeSkillUI.GetBaseProfessionInfo", "GetNumTradeSkills", "GetNumCrafts", "C_Traits.GetConfigInfo",
+		"C_ClassTalents.GetActiveConfigID", "GetTalentTabInfo", "GetAverageItemLevel", "C_Container.GetContainerItemInfo",
+		"TooltipDataProcessor.AddTooltipPostCall", "MenuUtil.CreateContextMenu", "AddonCompartmentFrame",
+		"FauxScrollFrame_Update", "PanelTemplates_SetNumTabs",
+	}
+	local out = {}
+	for _, p in ipairs(list) do out[#out + 1] = (has(p) and "|cff55dd55" or "|cffdd5555") .. p .. "|r" end
+	ns.Print(L.PROBE_TITLE)
+	ns.Print(table.concat(out, "  "))
+	local enabled = ns.Call(C_TradeSkillUI and C_TradeSkillUI.IsGuildTradeSkillsEnabled)
+	ns.Print("IsGuildTradeSkillsEnabled=" .. tostring(enabled))
+end
+
+---------------------------------------------------------------------------
+-- Boot
+---------------------------------------------------------------------------
+ns.On("ADDON_LOADED", function(name)
+	if name ~= ADDON then return end
+	ns.InitDB()
+	ns.Fire("HMD_DB")
+end)
+
+ns.On("PLAYER_LOGIN", function()
+	ns.InitMe()
+	ns.RefreshGuild()
+	if ns.Call(_G.IsInGuild) then
+		ns.Call(C_GuildInfo and C_GuildInfo.GuildRoster)
+	end
+	ns.Fire("HMD_LOGIN")
+end)
+
+ns.On("PLAYER_GUILD_UPDATE", function() ns.RefreshGuild() end)
+ns.On("GUILD_ROSTER_UPDATE", function() ns.RefreshGuild() end)
+
+-- Addon compartment (toc AddonCompartmentFunc) and anything else that toggles the window.
+function _G.Cachetedad_Toggle()
+	if ns.UI then ns.UI.Toggle() end
+end

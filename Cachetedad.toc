@@ -1,0 +1,12 @@
+## Interface: 16001
+## Title: Cachetedad
+## Notes: Hermandad: quién es quién, qué tiene cada uno y quién puede fabricarlo. Sincroniza por el canal de la hermandad.
+## Author: Morlhug
+## Version: 0.1.0
+## SavedVariables: CachetedadDB
+## IconTexture: Interface\Icons\INV_Misc_Book_09
+## AddonCompartmentFunc: Cachetedad_Toggle
+
+Locales.lua
+Core.lua
+Net.lua
