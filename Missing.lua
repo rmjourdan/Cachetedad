@@ -70,6 +70,17 @@ function Missing.Probe()
 		raw(ns.Call(_G.GetNumTradeSkills)), raw(ns.Call(_G.GetTradeSkillLine)), raw(ns.Call(_G.GetNumCrafts))))
 	local base = T and ns.Call(T.GetBaseProfessionInfo)
 	add("base " .. fields(base))
+	add("child " .. fields(T and ns.Call(T.GetChildProfessionInfo)))
+	local profName, profLine, via = ns.Collect.OpenProfession()
+	add(("open profession name=%s line=%s via=%s"):format(raw(profName), raw(profLine), tostring(via)))
+	local skill = {}
+	for line, n in pairs(ns.Collect.SkillLines()) do
+		skill[#skill + 1] = line .. "=" .. raw(n)
+		if line == profLine then add(("by skill line %d: %s"):format(line, fields(T and ns.Call(T.GetProfessionInfoBySkillLineID, line)))) end
+	end
+	table.sort(skill)
+	add("skill lines " .. table.concat(skill, " "))
+	add("enum difficulty " .. fields(Enum and Enum.TradeskillRelativeDifficulty))
 	local ids = T and (ns.Call(T.GetAllRecipeIDs) or {}) or {}
 	local filtered = T and ns.Call(T.GetFilteredRecipeIDs)
 	local learned, unlearned, other, firstLearned, firstUnlearned = 0, 0, 0, nil, {}
@@ -87,6 +98,32 @@ function Missing.Probe()
 	end
 	add(("recipes all=%d filtered=%s learned=%d unlearned=%d noinfo=%d"):format(type(ids) == "table" and #ids or 0,
 		type(filtered) == "table" and tostring(#filtered) or raw(filtered), learned, unlearned, other))
+	-- what could make the unlearned total larger than what this character can learn
+	local rank
+	for _, p in ipairs(ns.Collect.Professions()) do if p.n == profName then rank = p.r end end
+	local learnedNames, seen, asLearned, twice, noPrefix, grey, diff = {}, {}, 0, 0, 0, 0, {}
+	for _, id in ipairs(type(ids) == "table" and ids or {}) do
+		local info = ns.Call(T.GetRecipeInfo, id)
+		if type(info) == "table" and info.learned == true then learnedNames[tostring(info.name)] = true end
+	end
+	for _, id in ipairs(type(ids) == "table" and ids or {}) do
+		local info = ns.Call(T.GetRecipeInfo, id)
+		if type(info) == "table" and info.learned == false then
+			local n = tostring(info.name)
+			if learnedNames[n] then asLearned = asLearned + 1 elseif seen[n] then twice = twice + 1 end
+			seen[n] = true
+			local link = ns.Call(T.GetRecipeLink, id)
+			if type(profName) == "string" and type(link) == "string" and not link:find("[" .. profName .. ": ", 1, true) then noPrefix = noPrefix + 1 end
+			local d = tostring(info.relativeDifficulty)
+			diff[d] = (diff[d] or 0) + 1
+			if type(info.maxTrivialLevel) == "number" and rank and info.maxTrivialLevel <= rank then grey = grey + 1 end
+		end
+	end
+	local hist = {}
+	for d, c in pairs(diff) do hist[#hist + 1] = d .. "=" .. c end
+	table.sort(hist)
+	add(("same name as learned=%d same name twice=%d no profession prefix=%d"):format(asLearned, twice, noPrefix))
+	add(("difficulty %s grey<=skill=%d skill=%s"):format(table.concat(hist, " "), grey, raw(rank)))
 	local sample = {}
 	for _, id in ipairs(firstUnlearned) do sample[#sample + 1] = id end
 	if firstLearned then sample[#sample + 1] = firstLearned end
@@ -111,11 +148,7 @@ function Missing.Probe()
 		(P and type(P.Lookup) == "table" and type(P.Lookup.Sources) == "function") and "y" or "n"))
 	local C = P and Missing.Codex()
 	add("codex=" .. (C and "loaded" or "n"))
-	local line = type(base) == "table" and (ns.Clean(base.professionID) or ns.Clean(base.skillLineID)) or nil
-	if C and line then
-		local prof = ns.Call(C.Profession, line)
-		add(("codex profession %s: %s"):format(tostring(line), fields(prof)))
-	end
+	if C and profLine then add(("codex profession %d: %s"):format(profLine, fields(ns.Call(C.Profession, profLine)))) end
 	if C then
 		for _, id in ipairs(firstUnlearned) do
 			local items = ns.Call(C.RecipeItems, id)
@@ -128,7 +161,27 @@ function Missing.Probe()
 				add(("codex recipe %d source[1] of %d: type=%s label=%s zone=%s map=%s x=%s y=%s available=%s why=%s"):format(id, #rows,
 					raw(r.type), raw(r.label), raw(r.zone), raw(r.map), raw(r.x), raw(r.y), raw(r.available), raw(r.whyText)))
 			end
+			for _, npc in ipairs(type(trainers) == "table" and trainers or {}) do
+				local tr = P.Lookup and ns.Call(P.Lookup.Sources, "npc", npc, true)
+				local n, ok = 0, 0
+				for _, r in ipairs(type(tr) == "table" and tr or {}) do
+					n = n + 1
+					if type(r) == "table" and r.available ~= false then ok = ok + 1 end
+				end
+				local r = type(tr) == "table" and type(tr[1]) == "table" and tr[1] or {}
+				add(("trainer %d rows=%d available=%d first: type=%s label=%s zone=%s why=%s"):format(npc, n, ok, raw(r.type), raw(r.label),
+					raw(r.zone), raw(r.whyText)))
+			end
 		end
+	end
+	-- the list as the tab builds it, Polestar read in full: how many rows it hides and why
+	if profName then
+		Missing.Capture(profName)
+		local hv, hu = 0, 0
+		for _, e in ipairs((Missing.List(profName, math.huge))) do
+			if e.hidden == "variant" then hv = hv + 1 elseif e.hidden == "unavailable" then hu = hu + 1 end
+		end
+		add(("hidden variant=%d unavailable=%d"):format(hv, hu))
 	end
 	if learned + unlearned + other == 0 then add(L.PROBE_OPEN_WINDOW) end
 	ns.db.probe = { at = ns.Now(), lines = lines }
@@ -138,11 +191,18 @@ end
 
 ---------------------------------------------------------------------------
 -- Capture: while a profession window is open, the recipes the client lists as not learned.
--- Kept per character in CachetedadDB.missing[charKey][profession] = { at, list = { { s, i, src } } }
--- (s spell/recipe id, i crafted item or 0, src the client's source text or nil). Local only:
--- nothing here is synced.
+-- Kept per character in CachetedadDB.missing[charKey][profession] = { at, list = { { s, i, src, n, t, v } } }
+-- (s spell/recipe id, i crafted item or 0, src the client's source text or nil, n the client's
+-- recipe name, t its grey (maxTrivialLevel) skill, v = 1 when the name is that of a learned recipe
+-- or of an earlier unlearned one: a variant, e.g. the other faction's). 0.2.0 entries have only
+-- s, i, src. Local only: nothing here is synced.
 ---------------------------------------------------------------------------
 local MAX_MISSING = 800
+
+local function named(v)
+	v = ns.Clean(v)
+	return (type(v) == "string" and v ~= "") and v or nil
+end
 
 local function plain(text)
 	if type(text) ~= "string" or ns.IsSecret(text) then return nil end
@@ -156,13 +216,23 @@ function Missing.Capture(prof)
 	if not (T and ns.db and ns.me and type(prof) == "string" and prof ~= "") then return end
 	local ids = ns.Call(T.GetAllRecipeIDs)
 	if type(ids) ~= "table" then return end
-	local list = {}
+	local list, infos, seen = {}, {}, {}
 	for _, id in ipairs(ids) do
 		local info = ns.Call(T.GetRecipeInfo, id)
-		if type(info) == "table" and info.learned == false and #list < MAX_MISSING then
+		if type(info) == "table" then
+			infos[#infos + 1] = { id, info }
+			if info.learned == true and named(info.name) then seen[info.name] = true end
+		end
+	end
+	for _, p in ipairs(infos) do
+		local id, info = p[1], p[2]
+		if info.learned == false and #list < MAX_MISSING then
 			local sch = ns.Call(T.GetRecipeSchematic, id, false)
 			local item = type(sch) == "table" and ns.Clean(sch.outputItemID) or 0
-			list[#list + 1] = { s = id, i = type(item) == "number" and item or 0, src = plain(ns.Call(T.GetRecipeSourceText, id)) }
+			local n, t = named(info.name), ns.Clean(info.maxTrivialLevel)
+			list[#list + 1] = { s = id, i = type(item) == "number" and item or 0, src = plain(ns.Call(T.GetRecipeSourceText, id)),
+				n = n, t = type(t) == "number" and t > 0 and t or nil, v = (n and seen[n]) and 1 or nil }
+			if n then seen[n] = true end
 		end
 	end
 	ns.db.missing = ns.db.missing or {}
@@ -246,9 +316,15 @@ local function enrich(e, P, C)
 	local trainers = ns.Call(C.RecipeTrainers, e.s)
 	local row, kind
 	if type(trainers) == "table" and trainers[1] and type(P.Lookup) == "table" then
-		row = bestRow(ns.Call(P.Lookup.Sources, "npc", trainers[1], true))
+		-- several trainers (one per faction, say): the first one available to this character wins
 		kind = "trainer"
-		if not row then row = { label = ns.Call(C.Name, "npc", trainers[1]) } end
+		local first
+		for _, npc in ipairs(trainers) do
+			local r = bestRow(ns.Call(P.Lookup.Sources, "npc", npc, true))
+			if r and r.available ~= false then row = r; break end
+			first = first or r
+		end
+		row = row or first or { label = ns.Call(C.Name, "npc", trainers[1]) }
 	end
 	if not row and e.recipeItem and type(P.Lookup) == "table" then
 		row = bestRow(ns.Call(P.Lookup.Sources, "recipe", e.recipeItem, true))
@@ -278,11 +354,25 @@ local function tradeable(item)
 	return bind ~= 1
 end
 
--- Missing recipes of one of our professions, sorted learnable first:
--- { s, i, recipeItem, name?, type, where, map, x, y, reqSkill, available, why, tradeable,
---   learnable, crafters = { key... }, holders = { key... } }, plus how the list was built
--- ("client", "polestar" or nil when nothing is known).
-function Missing.List(prof)
+-- How sure we are this character can learn it now: 1 yes (Polestar's required skill is met, or
+-- the client's grey level is within the skill, which is above any requirement), 3 no (skill too
+-- low, or Polestar says no source is available to us), 2 unknown.
+local function tier(e, rank)
+	if e.available == false then return 3 end
+	if e.reqSkill then return (rank and rank >= e.reqSkill) and 1 or 3 end
+	if e.trivial and rank and rank >= e.trivial then return 1 end
+	return 2
+end
+
+-- Polestar's answers cost a route lookup each: at most this many new ones per call.
+local BUDGET = 40
+
+-- Missing recipes of one of our professions:
+-- { s, i, recipeItem, name, trivial, type, where, map, x, y, reqSkill, available, why, tradeable,
+--   tier, learnable, hidden ("variant" / "unavailable" / nil), crafters = { key... },
+--   holders = { key... } }, how the list was built ("client", "polestar" or nil when nothing is
+-- known) and how many recipes still wait for Polestar (call again).
+function Missing.List(prof, budget)
 	local mine = ns.db and ns.me and ns.db.missing and ns.db.missing[ns.me.key]
 	local client = mine and mine[prof]
 	local P = Missing.Polestar()
@@ -292,7 +382,9 @@ function Missing.List(prof)
 	if client and #client.list > 0 then
 		from = "client"
 		for _, m in ipairs(client.list) do
-			if not known[m.s] then base[#base + 1] = { s = m.s, i = m.i ~= 0 and m.i or nil, src = m.src } end
+			if not known[m.s] then
+				base[#base + 1] = { s = m.s, i = m.i ~= 0 and m.i or nil, src = m.src, name = m.n, trivial = m.t, variant = m.v }
+			end
 		end
 	elseif C then
 		local line = lineOf(prof)
@@ -305,22 +397,30 @@ function Missing.List(prof)
 	end
 	local rank = rankOf(prof)
 	local Index = ns.Index
+	local left, pending = budget or BUDGET, 0
 	for _, e in ipairs(base) do
 		if C then
 			-- Polestar's answer per recipe is kept for the session: its route planner is not cheap
 			-- and this list is rebuilt on every guild update while the tab is open
 			local done = enriched[e.s]
-			if not done then
+			if not done and left > 0 then
+				left = left - 1
 				done = { s = e.s, recipeItem = e.recipeItem }
 				enrich(done, P, C)
 				enriched[e.s] = done
 			end
-			for _, k in ipairs(ENRICHED) do e[k] = done[k] end
+			if done then
+				for _, k in ipairs(ENRICHED) do e[k] = done[k] end
+			else
+				pending = pending + 1
+			end
 		end
 		e.type = e.type or "unknown"
 		e.where = e.where or e.src
 		e.tradeable = tradeable(e.recipeItem)
-		e.learnable = e.available ~= false and (e.reqSkill == nil or (rank ~= nil and rank >= e.reqSkill))
+		e.tier = tier(e, rank)
+		e.learnable = e.tier < 3
+		e.hidden = (e.variant and "variant") or (e.available == false and "unavailable") or nil
 		e.crafters, e.holders = {}, {}
 		for key in pairs(Index.SpellCrafters(e.s) or {}) do
 			if key ~= ns.me.key then e.crafters[#e.crafters + 1] = key end
@@ -331,27 +431,31 @@ function Missing.List(prof)
 		table.sort(e.crafters)
 		table.sort(e.holders)
 	end
-	return base, from
+	return base, from, pending
 end
 
--- Sorted for display: learnable now first, then by source, required skill and name.
+-- Sorted for display: learnable now first, then unknown, then not yet; inside each, by source,
+-- required skill (else grey level) and name.
 function Missing.Sort(list, nameOf)
 	local names = {}
 	for _, e in ipairs(list) do names[e] = (nameOf(e) or ""):lower() end
+	local function skill(e) return e.reqSkill or e.trivial or 9999 end
 	table.sort(list, function(a, b)
-		if a.learnable ~= b.learnable then return a.learnable end
+		if a.tier ~= b.tier then return a.tier < b.tier end
 		if a.type ~= b.type then return (ORDER[a.type] or 99) < (ORDER[b.type] or 99) end
-		if (a.reqSkill or 9999) ~= (b.reqSkill or 9999) then return (a.reqSkill or 9999) < (b.reqSkill or 9999) end
+		if skill(a) ~= skill(b) then return skill(a) < skill(b) end
 		if names[a] ~= names[b] then return names[a] < names[b] end
 		return a.s < b.s
 	end)
 	return list
 end
 
-function Missing.Filter(list, source)
-	if not source then return list end
+-- By source; hidden ones (variants, not available to us) only with showHidden.
+function Missing.Filter(list, source, showHidden)
 	local out = {}
-	for _, e in ipairs(list) do if e.type == source then out[#out + 1] = e end end
+	for _, e in ipairs(list) do
+		if (not source or e.type == source) and (showHidden or not e.hidden) then out[#out + 1] = e end
+	end
 	return out
 end
 

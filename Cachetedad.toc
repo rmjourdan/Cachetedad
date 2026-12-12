@@ -2,7 +2,7 @@
 ## Title: Cachetedad
 ## Notes: Hermandad: quién es quién, qué tiene cada uno y quién puede fabricarlo. Sincroniza por el canal de la hermandad.
 ## Author: Morlhug
-## Version: 0.2.0
+## Version: 0.2.1
 ## SavedVariables: CachetedadDB
 ## IconTexture: Interface\Icons\INV_Misc_Book_09
 ## AddonCompartmentFunc: Cachetedad_Toggle

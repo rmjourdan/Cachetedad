@@ -253,10 +253,7 @@ end
 
 -- The C_TradeSkillUI window: recipe ids are spell ids; the schematic names the crafted item.
 local function readModern(T)
-	local base = ns.Call(T.GetBaseProfessionInfo)
-	local child = ns.Call(T.GetChildProfessionInfo)
-	local name = type(base) == "table" and ns.Clean(base.professionName) or nil
-	if not name and type(child) == "table" then name = ns.Clean(child.parentProfessionName) or ns.Clean(child.professionName) end
+	local name = Collect.OpenProfession()
 	local ids = ns.Call(T.GetAllRecipeIDs) or ns.Call(T.GetFilteredRecipeIDs) or {}
 	-- c: the trade-skill category id of each recipe (0 = none), a number every client shares
 	-- whatever its language; cn: { id, name, ... } names for clients that cannot look an id up.
@@ -302,6 +299,41 @@ local function skillLines()
 	return out
 end
 Collect.SkillLines = skillLines
+
+local function positive(v) v = ns.Clean(v); return type(v) == "number" and v > 0 and v or nil end
+local function named(v) v = ns.Clean(v); return validName(v) and v or nil end
+
+-- The profession of the open C_TradeSkillUI window: name, skill line and which source said so.
+-- On Forever GetBaseProfessionInfo answers zeros and "" while the window loads, so each source
+-- is checked and the next one tried; the last resort is the profession prefix of a recipe link
+-- ("[Tailoring: Loom]") matched to one of this character's professions.
+function Collect.OpenProfession()
+	local T = C_TradeSkillUI
+	if not T then return nil end
+	local lines = skillLines()
+	local base, child = ns.Call(T.GetBaseProfessionInfo), ns.Call(T.GetChildProfessionInfo)
+	base, child = type(base) == "table" and base or {}, type(child) == "table" and child or {}
+	local name, line, via = named(base.professionName), positive(base.professionID), "base"
+	if not name then name, line, via = named(child.parentProfessionName), positive(child.parentProfessionID), "child" end
+	if not name then line = positive(base.professionID) or positive(child.parentProfessionID) end
+	if not name and line then
+		local info = ns.Call(T.GetProfessionInfoBySkillLineID, line)
+		name, via = lines[line] or (type(info) == "table" and named(info.professionName)) or nil, "line"
+	end
+	if not name then
+		local ids = ns.Call(T.GetAllRecipeIDs)
+		-- ponytail: the first 50 recipes; one with the prefix is enough
+		for i = 1, math.min(type(ids) == "table" and #ids or 0, 50) do
+			local link = ns.Clean(ns.Call(T.GetRecipeLink, ids[i]))
+			local prefix = type(link) == "string" and link:match("|h%[(.-): ")
+			for l, n in pairs(lines) do if n == prefix then name, line, via = n, l, "link" end end
+			if name then break end
+		end
+	end
+	if not name then return nil end
+	if not line then for l, n in pairs(lines) do if n == name then line = l end end end
+	return name, line, via
+end
 
 -- Scan attempts persist per character: scans[charKey][profession or ""] = { at, n, api, result }.
 -- An unsuccessful attempt never overwrites an earlier successful one.
