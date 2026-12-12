@@ -29,10 +29,16 @@ function Roster.ReadNative()
 	return out
 end
 
+-- Peer data is untrusted: keep only values of the expected type (sorting mixes them otherwise).
+local function num(v) return type(v) == "number" and v or nil end
+local function str(v) return type(v) == "string" and v or nil end
+
 local function profs(d)
 	local out = {}
 	for _, p in ipairs(type(d.pf) == "table" and d.pf or {}) do
-		if type(p) == "table" and type(p.n) == "string" and not p.s then out[#out + 1] = p end
+		if type(p) == "table" and type(p.n) == "string" and not p.s then
+			out[#out + 1] = { n = p.n, r = num(p.r), m = num(p.m), ic = (num(p.ic) or str(p.ic)) }
+		end
 	end
 	return out
 end
@@ -46,11 +52,11 @@ function Roster.BuildRows(members, recs, vers)
 		local d = p and type(p.d) == "table" and p.d or {}
 		local i, r = recs.i[key], recs.r[key]
 		local row = {
-			key = key, display = d.n, class = d.c, level = d.l, spec = d.s, ilvl = d.il, profs = profs(d),
+			key = key, display = str(d.n), class = str(d.c), level = num(d.l), spec = str(d.s), ilvl = num(d.il), profs = profs(d),
 			main = type(d.mn) == "string" and d.mn ~= key and d.mn or nil,
-			fresh = { p = p and p.at, i = i and i.at, r = r and r.at, k = i and type(i.d) == "table" and i.d.ka },
+			fresh = { p = p and p.at, i = i and i.at, r = r and r.at, k = i and type(i.d) == "table" and num(i.d.ka) or nil },
 			hasAddon = (p or i or r) and true or false,
-			version = vers and vers[key] and vers[key].v,
+			version = vers and vers[key] and str(vers[key].v),
 		}
 		rows[#rows + 1] = row
 		byKey[key] = row
