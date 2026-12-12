@@ -29,10 +29,12 @@ local function remove(key, coll)
 		for _, rid in ipairs(c.r) do
 			local s = spells[rid]
 			if s then s[key] = nil; if next(s) == nil then spells[rid] = nil end end
-			local item = spellItem[rid]
-			local t = item and crafts[item]
+		end
+		for _, item in ipairs(c.ri or {}) do
+			local t = crafts[item]
 			if t then t[key] = nil; if next(t) == nil then crafts[item] = nil end end
 		end
+		c.ri = nil
 	end
 	c[coll] = nil
 end
@@ -66,24 +68,26 @@ function Index.Update(coll, key, rec)
 		addFlat(key, d.e, "e", ids)
 		contrib[key].i = ids
 	else
-		local rids = {}
+		-- A recipe is { spellID or 0, crafted itemID or 0 }: the classic window may give no spell id.
+		local rids, items = {}, {}
 		for _, p in ipairs(type(d.pr) == "table" and d.pr or {}) do
 			local x = type(p) == "table" and type(p.x) == "table" and p.x or {}
 			for i = 1, #x - 1, 2 do
 				local rid, item = x[i], x[i + 1]
-				if type(rid) == "number" then
+				if type(rid) == "number" and rid > 0 then
 					spells[rid] = spells[rid] or {}
 					if not spells[rid][key] then rids[#rids + 1] = rid end
 					spells[rid][key] = true
-					if type(item) == "number" and item > 0 then
-						spellItem[rid] = item
-						crafts[item] = crafts[item] or {}
-						crafts[item][key] = rid
-					end
+				end
+				if type(item) == "number" and item > 0 then
+					if type(rid) == "number" and rid > 0 then spellItem[rid] = item end
+					crafts[item] = crafts[item] or {}
+					if not crafts[item][key] then items[#items + 1] = item end
+					crafts[item][key] = type(rid) == "number" and rid or 0
 				end
 			end
 		end
-		contrib[key].r = rids
+		contrib[key].r, contrib[key].ri = rids, items
 	end
 end
 
@@ -125,7 +129,7 @@ local function joinNames(people, withCount)
 	return s
 end
 
--- nameOf(key) -> short name; online(key) -> bool; skip = our own key.
+-- nameOf(key) -> short name; online(key) -> bool; skip = our own key, left out of "Lo tienen".
 function Index.TooltipLines(itemID, nameOf, online, skip)
 	local cached = tipCache[itemID]
 	if cached ~= nil then return cached end
@@ -141,8 +145,8 @@ function Index.TooltipLines(itemID, nameOf, online, skip)
 	local c = crafts[itemID]
 	if c then
 		local people = {}
-		for key in pairs(c) do
-			if key ~= skip then people[#people + 1] = { name = nameOf(key), online = online(key), n = 0 } end
+		for key in pairs(c) do   -- our own recipes count here: "can I craft it?" is the question
+			people[#people + 1] = { name = nameOf(key), online = online(key), n = 0 }
 		end
 		if #people > 0 then craft = L.TIP_CRAFT:format(joinNames(people, false)) end
 	end
@@ -179,7 +183,7 @@ function Index.Search(q, names, online)
 			if e.k > 0 then out[#out + 1] = { kind = "bank", key = key, item = id, count = e.k } end
 			if e.e > 0 then out[#out + 1] = { kind = "worn", key = key, item = id, count = e.e } end
 		end
-		for key, rid in pairs(crafts[id] or {}) do out[#out + 1] = { kind = "craft", key = key, item = id, spell = rid, count = 0 } end
+		for key, rid in pairs(crafts[id] or {}) do out[#out + 1] = { kind = "craft", key = key, item = id, spell = rid > 0 and rid or nil, count = 0 } end
 	end
 	local function addSpell(rid)
 		local item = spellItem[rid]

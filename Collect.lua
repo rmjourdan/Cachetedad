@@ -235,35 +235,63 @@ local function idFrom(link, kind)
 	return type(link) == "string" and tonumber(link:match(kind .. ":(%d+)")) or nil
 end
 
--- Returns profession name and the flat recipe list of the open window, or nil.
-function Collect.ReadTradeSkill()
-	local T = C_TradeSkillUI
-	if T and (ns.Call(T.IsTradeSkillLinked) or ns.Call(T.IsTradeSkillGuild) or ns.Call(T.IsNPCCrafting)) then return nil end
-	local name, x = nil, {}
-	if T and T.GetAllRecipeIDs then
-		local base = ns.Call(T.GetBaseProfessionInfo)
-		name = type(base) == "table" and ns.Clean(base.professionName) or nil
-		for _, id in ipairs(ns.Call(T.GetAllRecipeIDs) or {}) do
-			local info = ns.Call(T.GetRecipeInfo, id)
-			if type(info) == "table" and info.learned and #x < MAX_RECIPES * 2 then
-				local sch = ns.Call(T.GetRecipeSchematic, id, false)
-				x[#x + 1] = id
-				x[#x + 1] = type(sch) == "table" and ns.Clean(sch.outputItemID) or 0
-			end
-		end
-	elseif _G.GetNumTradeSkills then
-		name = ns.Call(_G.GetTradeSkillLine)
-		for i = 1, ns.Call(_G.GetNumTradeSkills) or 0 do
-			local _, kind = ns.Call(_G.GetTradeSkillInfo, i)
-			local spell = idFrom(ns.Call(_G.GetTradeSkillRecipeLink, i), "enchant")
-			if kind ~= "header" and kind ~= "subheader" and spell and #x < MAX_RECIPES * 2 then
-				x[#x + 1] = spell
-				x[#x + 1] = idFrom(ns.Call(_G.GetTradeSkillItemLink, i), "item") or 0
-			end
+-- The classic trade-skill window (GetNumTradeSkills): a recipe is its spell id from the recipe
+-- link when the client gives one, else 0, plus the crafted item id.
+local function readClassic()
+	local name = ns.Clean(ns.Call(_G.GetTradeSkillLine))
+	local x = {}
+	for i = 1, ns.Call(_G.GetNumTradeSkills) or 0 do
+		local skillName, kind = ns.Call(_G.GetTradeSkillInfo, i)
+		if skillName and kind ~= "header" and kind ~= "subheader" and #x < MAX_RECIPES * 2 then
+			local spell = idFrom(ns.Call(_G.GetTradeSkillRecipeLink, i), "enchant") or 0
+			local item = idFrom(ns.Call(_G.GetTradeSkillItemLink, i), "item") or 0
+			if spell > 0 or item > 0 then x[#x + 1] = spell; x[#x + 1] = item end
 		end
 	end
-	if type(name) ~= "string" or #x == 0 then return nil end
 	return name, x
+end
+
+-- The C_TradeSkillUI window: recipe ids are spell ids; the schematic names the crafted item.
+local function readModern(T)
+	local base = ns.Call(T.GetBaseProfessionInfo)
+	local child = ns.Call(T.GetChildProfessionInfo)
+	local name = type(base) == "table" and ns.Clean(base.professionName) or nil
+	if not name and type(child) == "table" then name = ns.Clean(child.parentProfessionName) or ns.Clean(child.professionName) end
+	local ids = ns.Call(T.GetAllRecipeIDs) or ns.Call(T.GetFilteredRecipeIDs) or {}
+	local x = {}
+	for _, id in ipairs(type(ids) == "table" and ids or {}) do
+		local info = ns.Call(T.GetRecipeInfo, id)
+		if type(info) == "table" and info.learned and #x < MAX_RECIPES * 2 then
+			local sch = ns.Call(T.GetRecipeSchematic, id, false)
+			x[#x + 1] = id
+			x[#x + 1] = type(sch) == "table" and ns.Clean(sch.outputItemID) or 0
+		end
+	end
+	return name, x
+end
+
+-- Last scan outcome, for /kht diag and the search tab: { result, name, n, at }.
+Collect.lastScan = nil
+local function scanned(result, name, x)
+	Collect.lastScan = { result = result, name = name, n = x and #x / 2 or 0, at = ns.Now() }
+	if result ~= "ok" then return nil end
+	return name, x
+end
+
+-- Returns profession name and the flat recipe list of the open window, or nil. Forever keeps the
+-- classic window (GetNumTradeSkills) next to a partial C_TradeSkillUI: read the classic one
+-- first, then the modern one, and keep whichever lists recipes.
+function Collect.ReadTradeSkill()
+	local T = C_TradeSkillUI
+	if T and (ns.Call(T.IsTradeSkillLinked) or ns.Call(T.IsTradeSkillGuild) or ns.Call(T.IsNPCCrafting)) then
+		return scanned("linked")
+	end
+	local name, x
+	if _G.GetNumTradeSkills then name, x = readClassic() end
+	if (not x or #x == 0) and T and (T.GetAllRecipeIDs or T.GetFilteredRecipeIDs) then name, x = readModern(T) end
+	if type(name) ~= "string" then return scanned("noname", nil, x) end
+	if not x or #x == 0 then return scanned("empty", name, x) end
+	return scanned("ok", name, x)
 end
 
 -- The classic craft window (Enchanting on old clients).
@@ -276,8 +304,8 @@ function Collect.ReadCraft()
 		local spell = idFrom(ns.Call(_G.GetCraftItemLink, i), "enchant")
 		if kind ~= "header" and spell then x[#x + 1] = spell; x[#x + 1] = 0 end
 	end
-	if type(name) ~= "string" or #x == 0 then return nil end
-	return name, x
+	if type(name) ~= "string" or #x == 0 then return scanned(#x == 0 and "empty" or "noname", name, x) end
+	return scanned("ok", name, x)
 end
 
 function Collect.PublishRecipes(name, x)
@@ -303,14 +331,50 @@ function Collect.PublishRecipes(name, x)
 	ns.Sync.Publish("r", { pr = pr })
 end
 
-local function scanSoon(read)
-	ns.Idle("recipes", 2, function() Collect.PublishRecipes(read()) end)
+-- Read soon after the window opens or changes (it may be closed again within seconds).
+local function scanSoon(key, read)
+	ns.Idle(key, 0.5, function() Collect.PublishRecipes(read()) end)
 end
-for _, ev in ipairs({ "TRADE_SKILL_SHOW", "TRADE_SKILL_LIST_UPDATE", "NEW_RECIPE_LEARNED" }) do
-	ns.On(ev, function() if ns.ready then scanSoon(Collect.ReadTradeSkill) end end)
+for _, ev in ipairs({ "TRADE_SKILL_SHOW", "TRADE_SKILL_LIST_UPDATE", "TRADE_SKILL_UPDATE",
+	"TRADE_SKILL_DATA_SOURCE_CHANGED", "NEW_RECIPE_LEARNED" }) do
+	ns.On(ev, function() if ns.ready then scanSoon("tradeskill", Collect.ReadTradeSkill) end end)
 end
 for _, ev in ipairs({ "CRAFT_SHOW", "CRAFT_UPDATE" }) do
-	ns.On(ev, function() if ns.ready then scanSoon(Collect.ReadCraft) end end)
+	ns.On(ev, function() if ns.ready then scanSoon("craft", Collect.ReadCraft) end end)
+end
+
+-- Our own shared recipes per profession, e.g. "Alquimia 45, Herboristería 0", and the last scan.
+function Collect.RecipeStatus(withoutScan)
+	local g = ns.GuildDB()
+	local rec = g and ns.me and g.recs.r[ns.me.key]
+	local have = {}
+	for _, e in ipairs(rec and type(rec.d) == "table" and type(rec.d.pr) == "table" and rec.d.pr or {}) do
+		have[e.n] = type(e.x) == "table" and #e.x / 2 or 0
+	end
+	local parts = {}
+	for _, p in ipairs(Collect.Professions()) do
+		if not p.s then parts[#parts + 1] = p.n .. " " .. tostring(have[p.n] or "-") end
+	end
+	for n, c in pairs(have) do
+		local listed = false
+		for _, p in ipairs(Collect.Professions()) do if p.n == n then listed = true end end
+		if not listed then parts[#parts + 1] = n .. " " .. c end
+	end
+	local text = ns.L.MY_RECIPES:format(#parts > 0 and table.concat(parts, ", ") or "-")
+	if withoutScan then return text end
+	local scan = Collect.lastScan
+	local last = scan and (" | scan=%s %s %d"):format(scan.result, tostring(scan.name or "?"), scan.n) or " | scan=none"
+	return text .. last
+end
+
+-- True when we have primary professions but have not shared any recipe list yet.
+function Collect.RecipesMissing()
+	local g = ns.GuildDB()
+	if not (g and ns.me) then return false end
+	for _, p in ipairs(Collect.Professions()) do
+		if not p.s and not g.recs.r[ns.me.key] then return true end
+	end
+	return false
 end
 
 -- Once per session: remind to open the profession windows when nothing was shared yet.

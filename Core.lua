@@ -216,9 +216,11 @@ function ns.Slash(msg)
 	if fn then fn(rest or "") else ns.Print(L.HELP) end
 end
 
+-- Never assign SlashCmdList itself (not even to its own value): an insecure write taints that
+-- Blizzard global, and every secure macro that runs a slash command (/target, /tm) is then
+-- blocked and blamed on us. Only our own key inside it.
 _G.SLASH_CACHETEDAD1 = "/kht"
-_G.SlashCmdList = _G.SlashCmdList or {}
-_G.SlashCmdList.CACHETEDAD = function(msg) ns.Slash(msg) end
+SlashCmdList.CACHETEDAD = function(msg) ns.Slash(msg) end
 
 ns.commands.help = function() ns.Print(L.HELP) end
 ns.commands.ayuda = ns.commands.help
@@ -240,6 +242,11 @@ ns.commands.diag = function()
 		ns.Call(upd)
 		local kb = ns.Call(mem, ADDON)
 		if type(kb) == "number" then ns.Print(("memory=%.0f KB"):format(kb)) end
+	end
+	if ns.Collect then ns.Print(ns.Collect.RecipeStatus()) end
+	for _, b in ipairs(ns.db and ns.db.blocked or {}) do
+		ns.Print(("%s %s (%s)%s"):format(b.event or "?", b.fn or "?", tostring(b.at or "?"), b.combat and " combat" or ""))
+		if b.stack and b.stack ~= "" then ns.Print(b.stack) end
 	end
 	if ns.lastError then ns.Print("lastError=" .. ns.lastError) end
 	if ns.lastApiError then ns.Print("lastApiError=" .. ns.lastApiError) end
@@ -308,6 +315,21 @@ local function resolveMe()
 	if candidate then ns.SetMeKey(candidate, candDisplay) end
 	return true
 end
+
+-- The client blamed us for a protected call: keep the function name and where we were, so the
+-- next /kht diag names it (the last 5, in CachetedadDB.blocked).
+local function onBlocked(event, addon, fn)
+	if addon ~= ADDON or not ns.db then return end
+	ns.Count("blocked")
+	local stack = _G.debugstack and ns.Call(_G.debugstack, 3, 8, 0) or ""
+	local list = ns.db.blocked or {}
+	ns.db.blocked = list
+	table.insert(list, 1, { event = event, fn = tostring(fn), at = date and date("%Y-%m-%d %H:%M:%S") or ns.Now(),
+		combat = ns.Call(_G.InCombatLockdown) and true or nil, stack = type(stack) == "string" and stack:sub(1, 600) or "" })
+	while #list > 5 do table.remove(list) end
+end
+ns.On("ADDON_ACTION_BLOCKED", function(...) onBlocked("ADDON_ACTION_BLOCKED", ...) end)
+ns.On("ADDON_ACTION_FORBIDDEN", function(...) onBlocked("ADDON_ACTION_FORBIDDEN", ...) end)
 
 ns.On("PLAYER_GUILD_UPDATE", function() ns.RefreshGuild() end)
 ns.On("GUILD_ROSTER_UPDATE", function()

@@ -4,7 +4,7 @@ local _, ns = ...
 local L = ns.L
 local UI, Index, Roster = ns.UI, ns.Index, ns.Roster
 
-local list, box, empty
+local list, box, empty, status
 local query = ""
 
 local COLS = { { "tag", 80 }, { "item", 250 }, { "who", 200 }, { "count", 50 }, { "state", 120 } }
@@ -50,6 +50,9 @@ local function refresh(_, f)
 	local results, missing = Index.Search(q, { item = itemName, spell = spellName }, Roster.IsOnline)
 	list:SetData(results, true)
 	empty:SetText(q == nil and L.SEARCH_EMPTY or (#results == 0 and L.SEARCH_NONE) or "")
+	-- Our own recipes: how many each profession shared, or what to do when none was scanned yet.
+	if ns.Collect.RecipesMissing() then status:SetText("|cffffb040" .. L.OPEN_PROFESSION .. "|r")
+	else status:SetText(ns.Collect.RecipeStatus(true)) end
 	f.footer:SetText(L.SEARCH_FOOTER)
 	-- Names of items never seen on this client load later: search again when they arrive.
 	UI.waitingNames = missing > 0
@@ -117,7 +120,9 @@ local function build(panel, f)
 	empty = UI.Text(panel, "GameFontDisable", "CENTER", 600)
 	empty:SetWordWrap(true)
 	empty:SetPoint("TOP", f.Inset, "TOP", 0, -60)
-	UI.search = { box = box, list = list, empty = empty }
+	status = UI.Text(panel, "GameFontNormalSmall", "LEFT", 680)
+	status:SetPoint("TOPLEFT", f, "TOPLEFT", 72, -66)
+	UI.search = { box = box, list = list, empty = empty, status = status }
 end
 
 UI.AddPanel("search", L.TAB_SEARCH, build, refresh)
