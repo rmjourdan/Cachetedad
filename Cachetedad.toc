@@ -10,3 +10,5 @@
 Locales.lua
 Core.lua
 Net.lua
+Wire.lua
+Sync.lua

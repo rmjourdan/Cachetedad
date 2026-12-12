@@ -275,8 +275,33 @@ ns.On("PLAYER_LOGIN", function()
 	ns.Fire("HMD_LOGIN")
 end)
 
+-- Our roster entry decides our key: GetUnitName may omit the surname that the roster and chat
+-- carry. Returns false while the roster is still empty.
+local function resolveMe()
+	local n = ns.Call(_G.GetNumGuildMembers) or 0
+	if n == 0 then return false end
+	local prefix = ns.me.key .. " "
+	local candidate, candDisplay
+	for i = 1, n do
+		local key, display = ns.NameKey((ns.Call(_G.GetGuildRosterInfo, i)))
+		if key == ns.me.key then return true end
+		if key and key:sub(1, #prefix) == prefix then
+			if candidate then candidate = false else candidate, candDisplay = key, display end
+		end
+	end
+	if candidate then ns.SetMeKey(candidate, candDisplay) end
+	return true
+end
+
 ns.On("PLAYER_GUILD_UPDATE", function() ns.RefreshGuild() end)
-ns.On("GUILD_ROSTER_UPDATE", function() ns.RefreshGuild() end)
+ns.On("GUILD_ROSTER_UPDATE", function()
+	ns.RefreshGuild()
+	if ns.ready or not (ns.guildKey and ns.me and ns.db) then return end
+	if not resolveMe() then return end
+	ns.ready = true
+	ns.db.chars[ns.me.key] = { g = ns.guildKey, n = ns.me.display, c = ns.me.class }
+	ns.Fire("HMD_READY")
+end)
 
 -- Addon compartment (toc AddonCompartmentFunc) and anything else that toggles the window.
 function _G.Cachetedad_Toggle()
