@@ -28,6 +28,7 @@ ns.On("HMD_HELLO", function(sender, msg)
 	if not warned and Versions.Newer(msg.v, ns.VERSION) then
 		warned = true
 		ns.Print(L.NEWER_VERSION:format(msg.v:sub(1, 20), ns.UI.NameOf(sender), ns.VERSION))
+		if ns.DOWNLOAD_URL ~= "" then ns.Print(L.DOWNLOAD_LINE:format(ns.DOWNLOAD_URL)) end
 	end
 end)
 

@@ -4,7 +4,8 @@ local L = ns.L
 
 ns.PREFIX = "Cachetedad"   -- our own addon-message prefix (<= 16 chars)
 ns.PROTO = 1               -- wire protocol; bump on incompatible payload changes
-ns.VERSION = "0.1.0"
+ns.VERSION = "?"           -- read from the .toc "## Version" line below (the only source)
+ns.DOWNLOAD_URL = "https://github.com/rmjourdan/Cachetedad/releases/latest"   -- empty hides the link
 
 ns.diag = {}
 function ns.Count(name, n) ns.diag[name] = (ns.diag[name] or 0) + (n or 1) end
