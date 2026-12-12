@@ -52,12 +52,100 @@ function UI.Sound(kit)
 	if PlaySound and SOUNDKIT and SOUNDKIT[kit] then ns.Call(PlaySound, SOUNDKIT[kit]) end
 end
 
+-- Controls: a quiet classic box (the tooltip's own background and border), gold label, the
+-- quest-log highlight on hover; LockHighlight marks the selected one. One look for every tab.
+UI.BACKDROP = { bgFile = "Interface\\Tooltips\\UI-Tooltip-Background", edgeFile = "Interface\\Tooltips\\UI-Tooltip-Border",
+	tile = true, tileSize = 16, edgeSize = 12, insets = { left = 3, right = 3, top = 3, bottom = 3 } }
+local HIGHLIGHT = "Interface\\QuestFrame\\UI-QuestTitleHighlight"
+
+function UI.Box(frame, r, g, b, a)
+	if not frame.SetBackdrop then return end
+	frame:SetBackdrop(UI.BACKDROP)
+	frame:SetBackdropColor(0.05, 0.05, 0.05, 0.9)
+	frame:SetBackdropBorderColor(r or 0.45, g or 0.45, b or 0.45, a or 1)
+end
+
 function UI.Button(parent, label, w, onClick)
-	local b = CreateFrame("Button", nil, parent, "UIPanelButtonTemplate")
+	local ok, b = pcall(CreateFrame, "Button", nil, parent, "BackdropTemplate")
+	if not ok then b = CreateFrame("Button", nil, parent) end
 	b:SetSize(w, 22)
+	UI.Box(b)
+	b:SetNormalFontObject("GameFontNormalSmall")
+	b:SetHighlightFontObject("GameFontHighlightSmall")
+	b:SetHighlightTexture(HIGHLIGHT, "ADD")
+	local h = b.GetHighlightTexture and b:GetHighlightTexture()
+	if h then h:ClearAllPoints(); h:SetPoint("TOPLEFT", b, "TOPLEFT", 3, -3); h:SetPoint("BOTTOMRIGHT", b, "BOTTOMRIGHT", -3, 3) end
 	b:SetText(label)
 	b:SetScript("OnClick", function(self) onClick(self) end)
 	return b
+end
+
+-- A button that opens a menu (UI.Choose): label on the left, a down arrow on the right.
+function UI.Dropdown(parent, label, w, onClick)
+	local b = UI.Button(parent, label, w, onClick)
+	local arrow = b:CreateTexture(nil, "ARTWORK")
+	arrow:SetSize(16, 16)
+	arrow:SetPoint("RIGHT", b, "RIGHT", -3, 0)
+	arrow:SetTexture("Interface\\ChatFrame\\UI-ChatIcon-ScrollDown-Up")
+	local fs = b.GetFontString and b:GetFontString()
+	if fs then
+		fs:ClearAllPoints()
+		fs:SetPoint("LEFT", b, "LEFT", 8, 0)
+		fs:SetPoint("RIGHT", arrow, "LEFT", -2, 0)
+		fs:SetJustifyH("LEFT")
+		fs:SetWordWrap(false)
+	end
+	return b
+end
+
+-- Column headers in gold with a hairline under them. cols: { { key, label, w, justify } };
+-- sort (optional): { get = fn() -> key, desc; set = fn(key) } makes them clickable with an arrow
+-- on the sorted one. Returns an object whose Update() redraws the arrow.
+local SORT_ARROW = "Interface\\Buttons\\UI-SortArrow"
+function UI.Headers(parent, anchor, x, y, cols, sort)
+	local heads = { list = {} }
+	local left = x
+	for _, col in ipairs(cols) do
+		local h = CreateFrame("Button", nil, parent)
+		h:SetSize(col.w, 18)
+		h:SetPoint("TOPLEFT", anchor, "TOPLEFT", left - 4, y)
+		local t = UI.Text(h, "GameFontNormalSmall", col.justify or "LEFT", col.w - 14)
+		t:SetPoint("LEFT", h, "LEFT", 4, 0)
+		t:SetText(col.label or "")
+		h.label = t
+		if sort and col.label and col.label ~= "" and col.sort ~= false then
+			h:SetHighlightTexture(HIGHLIGHT, "ADD")
+			h.arrow = h:CreateTexture(nil, "ARTWORK")
+			h.arrow:SetSize(9, 8)
+			h.arrow:SetPoint("RIGHT", h, "RIGHT", -2, 0)
+			h.arrow:SetTexture(SORT_ARROW)
+			h:SetScript("OnClick", function()
+				sort.set(col.key)
+				UI.Sound("IG_MAINMENU_OPTION_CHECKBOX_ON")
+				UI.Refresh()
+			end)
+		end
+		h.key = col.key
+		heads.list[#heads.list + 1] = h
+		left = left + col.w
+	end
+	local line = parent:CreateTexture(nil, "ARTWORK")
+	line:SetColorTexture(1, 0.82, 0, 0.25)
+	line:SetHeight(1)
+	line:SetPoint("TOPLEFT", anchor, "TOPLEFT", x - 4, y - 18)
+	line:SetPoint("TOPRIGHT", anchor, "TOPRIGHT", -30, y - 18)
+	function heads.Update()
+		if not sort then return end
+		local key, desc = sort.get()
+		for _, h in ipairs(heads.list) do
+			if h.arrow then
+				h.arrow:SetShown(h.key == key)
+				if desc then h.arrow:SetTexCoord(0, 0.5625, 1, 0) else h.arrow:SetTexCoord(0, 0.5625, 0, 1) end
+			end
+		end
+	end
+	heads.Update()
+	return heads
 end
 
 -- The selectable options of a menu, submenus flattened in order.
@@ -143,6 +231,12 @@ function UI.List(parent, name, n, build, fill)
 	for i = 1, n do
 		local row = build(holder, i)
 		row:SetHeight(rowH)
+		-- zebra: every other row a shade lighter
+		if i % 2 == 0 then
+			local z = row:CreateTexture(nil, "BACKGROUND")
+			z:SetAllPoints(row)
+			z:SetColorTexture(1, 1, 1, 0.04)
+		end
 		row:SetPoint("TOPLEFT", holder, "TOPLEFT", 0, -(i - 1) * rowH)
 		row:SetPoint("RIGHT", holder, "RIGHT", scroll and -26 or 0, 0)
 		list.rows[i] = row

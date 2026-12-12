@@ -217,12 +217,12 @@ local function build(panel, f)
 	end)
 	box:SetPoint("TOPLEFT", f, "TOPLEFT", 70, -33)
 	if box.Instructions then box.Instructions:SetText(L.SEARCH_HINT) end
-	catBtn = UI.Button(panel, L.CAT_ALL, 150, function(self)
+	catBtn = UI.Dropdown(panel, L.CAT_ALL, 150, function(self)
 		UI.Choose(self, L.CAT_ALL, Browse.Categories(names), function() return state().cat end,
 			function(v) state().cat = v; filtered() end)
 	end)
 	catBtn:SetPoint("LEFT", box, "RIGHT", 10, 0)
-	memberBtn = UI.Button(panel, L.MEMBER_ALL, 140, function(self)
+	memberBtn = UI.Dropdown(panel, L.MEMBER_ALL, 140, function(self)
 		UI.Choose(self, L.MEMBER_ALL, Browse.Members(UI.NameOf), function() return state().member end,
 			function(v) state().member = v; filtered() end)
 	end)
@@ -233,14 +233,10 @@ local function build(panel, f)
 		filtered()
 	end)
 	onlineBtn:SetPoint("LEFT", memberBtn, "RIGHT", 4, 0)
-	local headers = { tag = "", item = L.TAB_SEARCH, who = L.COL_CHAR, count = "#", state = L.COL_SEEN }
-	local x = 10
-	for _, col in ipairs(COLS) do
-		local t = UI.Text(panel, "GameFontNormalSmall", col[1] == "count" and "CENTER" or "LEFT", col[2] - 4)
-		t:SetPoint("TOPLEFT", f.Inset, "TOPLEFT", x, -8)
-		t:SetText(headers[col[1]])
-		x = x + col[2]
-	end
+	local labels = { tag = "", item = L.TAB_SEARCH, who = L.COL_CHAR, count = "#", state = L.COL_SEEN }
+	local cols = {}
+	for i, col in ipairs(COLS) do cols[i] = { key = col[1], label = labels[col[1]], w = col[2], justify = col[1] == "count" and "CENTER" or nil } end
+	UI.Headers(panel, f.Inset, 10, -4, cols)
 	list = UI.List(panel, "CachetedadItemList", math.floor(360 / UI.ROW_H), buildRow, fillRow)
 	list.frame:SetPoint("TOPLEFT", f.Inset, "TOPLEFT", 4, -24)
 	list.frame:SetPoint("BOTTOMRIGHT", f.Inset, "BOTTOMRIGHT", -4, 4)

@@ -225,7 +225,7 @@ local function build(panel, f)
 	title:SetPoint("TOPLEFT", f, "TOPLEFT", 236, -52)
 	subtitle = UI.Text(panel, "GameFontDisableSmall", "LEFT", 200)
 	subtitle:SetPoint("LEFT", title, "RIGHT", 10, 0)
-	skillBtn = UI.Button(panel, L.SKILL_ALL, 120, function(self)
+	skillBtn = UI.Dropdown(panel, L.SKILL_ALL, 120, function(self)
 		local opts = {}
 		for _, v in ipairs(LEVELS) do opts[#opts + 1] = { value = v, label = L.SKILL_MIN:format(v) } end
 		UI.Choose(self, L.SKILL_ALL, opts, function() return minSkill end, function(v) minSkill = v; UI.Refresh() end)
@@ -241,11 +241,8 @@ local function build(panel, f)
 	profList.frame:SetPoint("BOTTOMRIGHT", f.Inset, "BOTTOMLEFT", 222, 4)
 
 	local x = 232
-	for _, h in ipairs({ { L.COL_CHAR, 6 }, { L.COL_SKILL, 180 }, { L.COL_SOURCE, 375 }, { L.COL_SEEN, 450 } }) do
-		local t = UI.Text(panel, "GameFontNormalSmall", "LEFT", 120)
-		t:SetPoint("TOPLEFT", f.Inset, "TOPLEFT", x + h[2], -6)
-		t:SetText(h[1])
-	end
+	UI.Headers(panel, f.Inset, x + 6, -4, { { key = "name", label = L.COL_CHAR, w = 174 }, { key = "skill", label = L.COL_SKILL, w = 195 },
+		{ key = "src", label = L.COL_SOURCE, w = 75 }, { key = "seen", label = L.COL_SEEN, w = 100 } })
 	memberList = UI.List(panel, "CachetedadProfMembers", math.floor(360 / UI.ROW_H), buildMemberRow, fillMemberRow)
 	memberList.frame:SetPoint("TOPLEFT", f.Inset, "TOPLEFT", x, -24)
 	memberList.frame:SetPoint("BOTTOMRIGHT", f.Inset, "BOTTOMRIGHT", -4, 4)

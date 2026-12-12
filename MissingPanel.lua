@@ -166,14 +166,14 @@ local function fillRow(row, e)
 end
 
 local function build(panel, f)
-	profBtn = UI.Button(panel, L.NO_PROFESSION, 160, function(self)
+	profBtn = UI.Dropdown(panel, L.NO_PROFESSION, 160, function(self)
 		local opts = {}
 		for _, n in ipairs(Missing.Professions()) do opts[#opts + 1] = { value = n, label = n } end
 		UI.Choose(self, opts[1] and opts[1].label or L.NO_PROFESSION, opts, function() return state().prof end,
 			function(v) state().prof = v; changed() end)
 	end)
 	profBtn:SetPoint("TOPLEFT", f, "TOPLEFT", 70, -32)
-	srcBtn = UI.Button(panel, L.SRC_ALL, 130, function(self)
+	srcBtn = UI.Dropdown(panel, L.SRC_ALL, 130, function(self)
 		local opts = {}
 		for _, s in ipairs(Missing.SOURCES) do opts[#opts + 1] = { value = s, label = TYPE_LABEL[s] } end
 		UI.Choose(self, L.SRC_ALL, opts, function() return state().source end, function(v) state().source = v; changed() end)
@@ -183,14 +183,10 @@ local function build(panel, f)
 	hiddenBtn:SetPoint("LEFT", srcBtn, "RIGHT", 4, 0)
 	status = UI.Text(panel, "GameFontNormalSmall", "LEFT", 700)
 	status:SetPoint("TOPLEFT", f, "TOPLEFT", 72, -66)
-	local headers = { name = L.COL_RECIPE, type = L.COL_SOURCE, where = L.COL_WHERE, info = L.COL_INFO, guild = L.COL_GUILD }
-	local x = 10
-	for _, col in ipairs(COLS) do
-		local t = UI.Text(panel, "GameFontNormalSmall", "LEFT", col[2] - 4)
-		t:SetPoint("TOPLEFT", f.Inset, "TOPLEFT", x, -8)
-		t:SetText(headers[col[1]])
-		x = x + col[2]
-	end
+	local labels = { name = L.COL_RECIPE, type = L.COL_SOURCE, where = L.COL_WHERE, info = L.COL_INFO, guild = L.COL_GUILD }
+	local cols = {}
+	for i, col in ipairs(COLS) do cols[i] = { key = col[1], label = labels[col[1]], w = col[2] } end
+	UI.Headers(panel, f.Inset, 10, -4, cols)
 	list = UI.List(panel, "CachetedadMissingList", math.floor(360 / UI.ROW_H), buildRow, fillRow)
 	list.frame:SetPoint("TOPLEFT", f.Inset, "TOPLEFT", 4, -24)
 	list.frame:SetPoint("BOTTOMRIGHT", f.Inset, "BOTTOMRIGHT", -4, 4)

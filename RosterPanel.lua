@@ -6,7 +6,7 @@ local L = ns.L
 local UI, Roster = ns.UI, ns.Roster
 
 local filter = { text = "", mode = "all", sort = "name", desc = false }
-local list, counts, search, classBtn, specBtn, profBtn, modeBtns
+local list, counts, search, classBtn, specBtn, profBtn, modeBtns, headers
 local allRows = {}
 
 local COLS = {
@@ -51,6 +51,7 @@ local function refresh(_, f)
 	for mode, b in pairs(modeBtns) do
 		if mode == filter.mode then b:LockHighlight() else b:UnlockHighlight() end
 	end
+	headers.Update()
 	f.footer:SetText(L.CLICK_ROW)
 	ns.Character.Refresh()
 end
@@ -192,7 +193,7 @@ local function build(panel, f)
 	search:SetPoint("TOPLEFT", f, "TOPLEFT", 70, -33)
 	if search.Instructions then search.Instructions:SetText(L.ROSTER_SEARCH_HINT) end
 
-	classBtn = UI.Button(panel, L.ALL_CLASSES, 125, function(self)
+	classBtn = UI.Dropdown(panel, L.ALL_CLASSES, 125, function(self)
 		UI.Choose(self, L.ALL_CLASSES, options("class"), function() return filter.class end, function(v)
 			filter.class = v
 			filter.className = nil
@@ -201,11 +202,11 @@ local function build(panel, f)
 		end)
 	end)
 	classBtn:SetPoint("LEFT", search, "RIGHT", 10, 0)
-	specBtn = UI.Button(panel, L.ALL_SPECS, 125, function(self)
+	specBtn = UI.Dropdown(panel, L.ALL_SPECS, 125, function(self)
 		UI.Choose(self, L.ALL_SPECS, options("spec"), function() return filter.spec end, function(v) filter.spec = v; changed() end)
 	end)
 	specBtn:SetPoint("LEFT", classBtn, "RIGHT", 4, 0)
-	profBtn = UI.Button(panel, L.ALL_PROFS, 140, function(self)
+	profBtn = UI.Dropdown(panel, L.ALL_PROFS, 140, function(self)
 		UI.Choose(self, L.ALL_PROFS, options("prof"), function() return filter.prof end, function(v) filter.prof = v; changed() end)
 	end)
 	profBtn:SetPoint("LEFT", specBtn, "RIGHT", 4, 0)
@@ -223,21 +224,12 @@ local function build(panel, f)
 	end
 
 	-- Column headers: click sorts, a second click reverses.
-	local x = 10
-	for _, col in ipairs(COLS) do
-		local h = CreateFrame("Button", nil, panel)
-		h:SetSize(col.w, 18)
-		h:SetPoint("TOPLEFT", f.Inset, "TOPLEFT", x - 4, -4)
-		h:SetHighlightTexture("Interface\\QuestFrame\\UI-QuestTitleHighlight", "ADD")
-		local t = UI.Text(h, "GameFontNormalSmall", col.justify or "LEFT", col.w - 4)
-		t:SetPoint("LEFT", h, "LEFT", 4, 0)
-		t:SetText(col.label)
-		h:SetScript("OnClick", function()
-			if filter.sort == col.key then filter.desc = not filter.desc else filter.sort, filter.desc = col.key, false end
-			UI.Refresh()
-		end)
-		x = x + col.w
-	end
+	headers = UI.Headers(panel, f.Inset, 10, -4, COLS, {
+		get = function() return filter.sort, filter.desc end,
+		set = function(key)
+			if filter.sort == key then filter.desc = not filter.desc else filter.sort, filter.desc = key, false end
+		end,
+	})
 
 	local n = math.floor(360 / UI.ROW_H)   -- inset height (388) minus the header row
 	list = UI.List(panel, "CachetedadRosterList", n, buildRow, fillRow)
