@@ -270,10 +270,42 @@ local function readModern(T)
 	return name, x
 end
 
--- Last scan outcome, for /kht diag and the search tab: { result, name, n, at }.
-Collect.lastScan = nil
-local function scanned(result, name, x)
-	Collect.lastScan = { result = result, name = name, n = x and #x / 2 or 0, at = ns.Now() }
+local ENCHANTING = 333   -- skill line id of Enchanting, the only profession using the craft window
+
+local function validName(n) return type(n) == "string" and n ~= "" end
+
+local NO_WINDOW = { [182] = true, [393] = true }   -- Herbalism and Skinning have no recipe window
+
+-- Learned professions by skill line id (GetProfessionInfo's 7th value): { [line] = name }.
+local function skillLines()
+	local out = {}
+	local list = { ns.Call(_G.GetProfessions) }   -- has holes: index by slot, not ipairs
+	for slot = 1, 6 do
+		if list[slot] then
+			local name, _, _, _, _, _, line = ns.Call(_G.GetProfessionInfo, list[slot])
+			name, line = ns.Clean(name), ns.Clean(line)
+			if validName(name) and type(line) == "number" then out[line] = name end
+		end
+	end
+	return out
+end
+
+-- Scan attempts persist per character: scans[charKey][profession or ""] = { at, n, api, result }.
+-- An unsuccessful attempt never overwrites an earlier successful one.
+local function scanned(api, result, name, x)
+	local n = x and #x / 2 or 0
+	if result ~= "linked" and ns.db and ns.me then
+		ns.db.scans = ns.db.scans or {}
+		local mine = ns.db.scans[ns.me.key] or {}
+		ns.db.scans[ns.me.key] = mine
+		local key = validName(name) and name or ""
+		local prev = mine[key]
+		if result == "ok" or not (prev and prev.result == "ok") then
+			mine[key] = { at = ns.Now(), n = n, api = api, result = result }
+		end
+		-- a named read through the same window supersedes an earlier nameless one
+		if result == "ok" and mine[""] and mine[""].api == api then mine[""] = nil end
+	end
 	if result ~= "ok" then return nil end
 	return name, x
 end
@@ -284,32 +316,46 @@ end
 function Collect.ReadTradeSkill()
 	local T = C_TradeSkillUI
 	if T and (ns.Call(T.IsTradeSkillLinked) or ns.Call(T.IsTradeSkillGuild) or ns.Call(T.IsNPCCrafting)) then
-		return scanned("linked")
+		return scanned("trade", "linked")
 	end
-	local name, x
+	local api, name, x = "trade-classic", nil, nil
 	if _G.GetNumTradeSkills then name, x = readClassic() end
-	if (not x or #x == 0) and T and (T.GetAllRecipeIDs or T.GetFilteredRecipeIDs) then name, x = readModern(T) end
-	if type(name) ~= "string" then return scanned("noname", nil, x) end
-	if not x or #x == 0 then return scanned("empty", name, x) end
-	return scanned("ok", name, x)
+	local modern = T and (T.GetAllRecipeIDs or T.GetFilteredRecipeIDs)
+	if modern and (not x or #x == 0) then
+		local mName, mx = readModern(T)
+		if mx and #mx > 0 then api, x = "trade-modern", mx end
+		if not validName(name) then name = mName end
+	end
+	if not validName(name) then return scanned(api, "noname", nil, x) end
+	if not x or #x == 0 then return scanned(api, "empty", name, x) end
+	return scanned(api, "ok", name, x)
 end
 
--- The classic craft window (Enchanting on old clients).
+-- The classic craft window (Enchanting): a recipe is its enchant spell and/or its crafted item
+-- (Runed rods, wands). Forever may return "" for GetCraftDisplaySkillLine, so the name falls
+-- back to GetCraftName and then to the learned Enchanting profession.
 function Collect.ReadCraft()
 	if not _G.GetNumCrafts then return nil end
-	local name = ns.Call(_G.GetCraftDisplaySkillLine)
+	local name = ns.Clean(ns.Call(_G.GetCraftDisplaySkillLine))
+	if not validName(name) then name = ns.Clean(ns.Call(_G.GetCraftName)) end
+	if not validName(name) then name = skillLines()[ENCHANTING] end
 	local x = {}
 	for i = 1, ns.Call(_G.GetNumCrafts) or 0 do
-		local _, _, kind = ns.Call(_G.GetCraftInfo, i)
-		local spell = idFrom(ns.Call(_G.GetCraftItemLink, i), "enchant")
-		if kind ~= "header" and spell then x[#x + 1] = spell; x[#x + 1] = 0 end
+		local craftName, _, kind = ns.Call(_G.GetCraftInfo, i)
+		if craftName and kind ~= "header" and #x < MAX_RECIPES * 2 then
+			local link = ns.Call(_G.GetCraftItemLink, i)
+			local spell = idFrom(link, "enchant") or idFrom(ns.Call(_G.GetCraftRecipeLink, i), "enchant") or 0
+			local item = idFrom(link, "item") or 0
+			if spell > 0 or item > 0 then x[#x + 1] = spell; x[#x + 1] = item end
+		end
 	end
-	if type(name) ~= "string" or #x == 0 then return scanned(#x == 0 and "empty" or "noname", name, x) end
-	return scanned("ok", name, x)
+	if not validName(name) then return scanned("craft", "noname", nil, x) end
+	if #x == 0 then return scanned("craft", "empty", name, x) end
+	return scanned("craft", "ok", name, x)
 end
 
 function Collect.PublishRecipes(name, x)
-	if not (ns.ready and name) then return end
+	if not (ns.ready and validName(name)) then return end
 	local g = ns.GuildDB()
 	local old = g and g.recs.r[ns.me.key]
 	local known = {}
@@ -317,7 +363,7 @@ function Collect.PublishRecipes(name, x)
 	local pr = { { n = name, at = ns.Now(), x = x } }
 	for _, e in ipairs(old and type(old.d) == "table" and type(old.d.pr) == "table" and old.d.pr or {}) do
 		-- keep the other professions we still have (unlearned ones drop out)
-		if type(e) == "table" and e.n ~= name and (known[e.n] or next(known) == nil) then pr[#pr + 1] = e end
+		if type(e) == "table" and validName(e.n) and e.n ~= name and (known[e.n] or next(known) == nil) then pr[#pr + 1] = e end
 	end
 	table.sort(pr, function(a, b) return a.n < b.n end)
 	-- Re-opening a window with the same recipes must not bump the rev: compare without scan times.
@@ -343,28 +389,40 @@ for _, ev in ipairs({ "CRAFT_SHOW", "CRAFT_UPDATE" }) do
 	ns.On(ev, function() if ns.ready then scanSoon("craft", Collect.ReadCraft) end end)
 end
 
--- Our own shared recipes per profession, e.g. "Alquimia 45, Herboristería 0", and the last scan.
+-- Our own shared recipes per primary profession, e.g. "Alquimia 45, Encantamiento -". With
+-- detail (/kht diag) each profession also says how it was read, "never opened" or
+-- "opened, 0 read", and nameless windows are listed apart.
 function Collect.RecipeStatus(withoutScan)
 	local g = ns.GuildDB()
 	local rec = g and ns.me and g.recs.r[ns.me.key]
 	local have = {}
 	for _, e in ipairs(rec and type(rec.d) == "table" and type(rec.d.pr) == "table" and rec.d.pr or {}) do
-		have[e.n] = type(e.x) == "table" and #e.x / 2 or 0
+		if type(e) == "table" and validName(e.n) then have[e.n] = type(e.x) == "table" and #e.x / 2 or 0 end
 	end
-	local parts = {}
+	local scans = not withoutScan and ns.db and ns.me and ns.db.scans and ns.db.scans[ns.me.key] or {}
+	local L, parts, listed, noWindow = ns.L, {}, {}, {}
+	if not withoutScan then
+		for line, n in pairs(skillLines()) do if NO_WINDOW[line] then noWindow[n] = true end end
+	end
 	for _, p in ipairs(Collect.Professions()) do
-		if not p.s then parts[#parts + 1] = p.n .. " " .. tostring(have[p.n] or "-") end
+		if not p.s then
+			listed[p.n] = true
+			local c, sc, text = have[p.n], scans[p.n], nil
+			if withoutScan then text = p.n .. " " .. tostring(c or "-")
+			elseif c then text = ("%s %d (%s)"):format(p.n, c, sc and sc.api or "?")
+			elseif sc then text = ("%s %s (%s)"):format(p.n, L.SCAN_OPENED:format(sc.n), sc.api)
+			elseif noWindow[p.n] then text = p.n .. " -"
+			else text = p.n .. " " .. L.SCAN_NEVER end
+			parts[#parts + 1] = text
+		end
 	end
 	for n, c in pairs(have) do
-		local listed = false
-		for _, p in ipairs(Collect.Professions()) do if p.n == n then listed = true end end
-		if not listed then parts[#parts + 1] = n .. " " .. c end
+		if not listed[n] then parts[#parts + 1] = n .. " " .. c end
 	end
-	local text = ns.L.MY_RECIPES:format(#parts > 0 and table.concat(parts, ", ") or "-")
-	if withoutScan then return text end
-	local scan = Collect.lastScan
-	local last = scan and (" | scan=%s %s %d"):format(scan.result, tostring(scan.name or "?"), scan.n) or " | scan=none"
-	return text .. last
+	local text = L.MY_RECIPES:format(#parts > 0 and table.concat(parts, ", ") or "-")
+	local nameless = scans[""]
+	if nameless then text = text .. " | " .. L.SCAN_NAMELESS:format(nameless.api, nameless.n) end
+	return text
 end
 
 -- True when we have primary professions but have not shared any recipe list yet.

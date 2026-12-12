@@ -234,7 +234,12 @@ ns.commands.diag = function()
 	local parts = {}
 	for _, k in ipairs(keys) do parts[#parts + 1] = k .. "=" .. tostring(ns.diag[k]) end
 	ns.Print(#parts > 0 and table.concat(parts, "  ") or "-")
-	if ns.Net then ns.Print(ns.Net.Status()) end
+	if ns.Net then
+		ns.Print(ns.Net.Status())
+		local gate, traffic = ns.Net.GateReport()
+		ns.Print(gate)
+		ns.Print(traffic)
+	end
 	if ns.Sync then ns.Print(ns.Sync.Status()) end
 	local upd = _G.UpdateAddOnMemoryUsage
 	local mem = _G.GetAddOnMemoryUsage or (C_AddOns and C_AddOns.GetAddOnMemoryUsage)

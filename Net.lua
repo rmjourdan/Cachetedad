@@ -14,16 +14,48 @@ local heldReason
 
 local function now() return (GetTime and GetTime()) or 0 end
 
--- Why we may not send right now, or nil.
-function Net.Gate()
-	if ns.Call(_G.InCombatLockdown) then return "combat" end
-	if ns.Call(_G.IsEncounterInProgress) then return "encounter" end
-	local ci = C_ChatInfo
+local function raw(v)
+	if ns.IsSecret(v) then return "secret" end
+	if type(v) == "table" then return "table" end
+	return tostring(v)
+end
+
+-- One condition: holds only on a real, non-secret true (0, tables and secrets never hold).
+local function check(report, name, fn, ...)
+	if type(fn) ~= "function" then
+		if report then report[#report + 1] = name .. "=n/a" end
+		return false
+	end
+	local v = ns.Call(fn, ...)
+	if report then report[#report + 1] = name .. "=" .. raw(v) end
+	return not ns.IsSecret(v) and v == true
+end
+
+local RESTRICTIONS = { "Encounter", "ChallengeMode", "PvPMatch", "Chat" }
+
+-- Why we may not send right now, or nil. With a report table, every condition is evaluated and
+-- its raw value appended. AreOutgoingAddonChatMessagesRestricted is informational only: on
+-- Forever it reads true while sends go through, so gating on it held the queue forever.
+function Net.Gate(report)
+	local ci, ra = C_ChatInfo, C_RestrictedActions
 	if not (ci and ci.SendAddonMessage) then return "noapi" end
-	if ns.Call(ci.InChatMessagingLockdown) then return "lockdown" end
-	if ns.Call(ci.AreOutgoingAddonChatMessagesRestricted) then return "restricted" end
-	if not ns.Call(_G.IsInGuild) then return "noguild" end
-	return nil
+	local reason
+	local function hold(name, fn, ...)
+		if (report or not reason) and check(report, name, fn, ...) then reason = reason or name end
+	end
+	hold("combat", _G.InCombatLockdown)
+	hold("encounter", _G.IsEncounterInProgress)
+	hold("lockdown", ci.InChatMessagingLockdown)
+	local types = Enum and Enum.AddOnRestrictionType
+	if types and ra and ra.IsAddOnRestrictionActive then
+		for _, n in ipairs(RESTRICTIONS) do
+			if types[n] ~= nil then hold("restriction." .. n, ra.IsAddOnRestrictionActive, types[n]) end
+		end
+	end
+	local inGuild = (report or not reason) and check(report, "guild", _G.IsInGuild)
+	if not reason and not inGuild then reason = "noguild" end
+	if report then check(report, "info.outgoingRestricted", ci.AreOutgoingAddonChatMessagesRestricted) end
+	return reason
 end
 
 -- Maps SendAddonMessage's result to sent / wait / refused. Older clients return a boolean.
@@ -73,7 +105,7 @@ function Net.Pump()
 			break
 		else
 			ns.Count("rejected")
-			ns.Count("rejected." .. tostring(ok and res or "error"))
+			ns.Count("sendRejected." .. tostring(ok and res or "error"))
 			table.remove(queue, 1)
 		end
 	end
@@ -121,6 +153,20 @@ end
 
 function Net.Status()
 	return ("queue=%d tokens=%.1f gate=%s"):format(#queue, tokens, tostring(Net.Gate() or "open"))
+end
+
+-- Raw values behind the gate, then the traffic counters, for /kht diag.
+function Net.GateReport()
+	local report = {}
+	local reason = Net.Gate(report)
+	local d, rej = ns.diag, 0
+	for k, v in pairs(d) do
+		if k:sub(1, 9) == "rejected." and type(v) == "number" then rej = rej + v end
+	end
+	return ("gate=%s  %s"):format(tostring(reason or "open"), table.concat(report, " ")),
+		("sent parts=%d msgs=%d  recv parts=%d msgs=%d  rejected send=%d recv=%d  throttled=%d"):format(
+			d.sentParts or 0, d.sentMsgs or 0, d.recvParts or 0, d.recvMsgs or 0,
+			d.rejected or 0, rej, d.throttled or 0)
 end
 
 -- Resume as soon as a holding state ends (the ticker also retries on its own).

@@ -29,5 +29,5 @@ Open the window with `/kht`. To share your recipes, open each profession window 
 | `/kht main [nombre]` | Marca tu main; tus otros personajes se ven como alts / Sets your main; your other characters show as alts |
 | `/kht sync` | Pide ya los datos que te falten / Asks the guild for missing data now |
 | `/kht versiones` | Versión de cada miembro / Each member's version |
-| `/kht diag` | Enviados, recibidos, rechazados, memoria, tus recetas y acciones bloqueadas / Sent, received, rejected, memory, your recipes and blocked actions |
+| `/kht diag` | Enviados, recibidos, rechazados, qué frena los envíos, memoria, tus recetas por profesión y acciones bloqueadas / Sent, received, rejected, what holds sends, memory, your recipes per profession and blocked actions |
 | `/kht probe` | APIs disponibles en tu cliente / APIs available in your client |
