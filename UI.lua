@@ -98,6 +98,104 @@ function UI.Dropdown(parent, label, w, onClick)
 	return b
 end
 
+---------------------------------------------------------------------------
+-- Shared building blocks (design note S21 in odd/tasks/hermandad-guild-addon.md). Classic client
+-- files first, since Forever redrew many atlases under their old names; an atlas only as a guarded
+-- second choice. Icons are their own textures, never |T|t markup inside a text.
+---------------------------------------------------------------------------
+UI.ART = {
+	classes = "Interface\\TargetingFrame\\UI-Classes-Circles",
+	guild = "Interface\\Icons\\INV_Misc_GroupNeedMore",   -- the window's own portrait icon
+	first = "Interface\\TargetingFrame\\UI-RaidTargetingIcon_1",
+	reached = "Interface\\RaidFrame\\ReadyCheck-Ready",
+	online = "Interface\\COMMON\\Indicator-Green",
+	bar = "Interface\\TargetingFrame\\UI-StatusBar",
+	unknown = "Interface\\Icons\\INV_Misc_QuestionMark",
+}
+UI.GREY = { 0.69, 0.69, 0.69 }     -- secondary text, readable on the striped and the hovered row
+UI.QUIET = { 0.5, 0.5, 0.5 }       -- states that need no attention ("reached", "nobody yet")
+UI.SKILL = { 0.1, 0.45, 0.95 }     -- every progress bar: skills and progress to a milestone
+
+function UI.HasAtlas(name)
+	return C_Texture and ns.Call(C_Texture.GetAtlasInfo, name) ~= nil or false
+end
+
+-- Puts class's round icon on tex: the classic circles file, else the client's class atlas, else hides it.
+function UI.ClassIcon(tex, class)
+	local c = type(class) == "string" and type(_G.CLASS_ICON_TCOORDS) == "table" and _G.CLASS_ICON_TCOORDS[class]
+	if type(c) == "table" and #c == 4 then
+		tex:SetTexture(UI.ART.classes)
+		tex:SetTexCoord(c[1], c[2], c[3], c[4])
+		tex:Show()
+		return true
+	end
+	local atlas = type(class) == "string" and ("groupfinder-icon-class-" .. class:lower())
+	if atlas and UI.HasAtlas(atlas) then
+		tex:SetTexCoord(0, 1, 0, 1)
+		tex:SetAtlas(atlas)
+		tex:Show()
+		return true
+	end
+	tex:Hide()
+	return false
+end
+
+-- A square game icon (a profession's, the guild's), its rim trimmed.
+function UI.Icon(tex, path)
+	tex:SetTexture(path or UI.ART.unknown)
+	tex:SetTexCoord(0.07, 0.93, 0.07, 0.93)
+	tex:Show()
+end
+
+function UI.NewIcon(parent, size, layer)
+	local t = parent:CreateTexture(nil, layer or "ARTWORK")
+	t:SetSize(size, size)
+	return t
+end
+
+-- A thin progress bar (UI-StatusBar on a dark track), blue unless told otherwise. Value 0..1.
+function UI.Bar(parent, w, h, color)
+	local s = CreateFrame("StatusBar", nil, parent)
+	s:SetSize(w, h or 5)
+	s:SetStatusBarTexture(UI.ART.bar)
+	local c = color or UI.SKILL
+	s:SetStatusBarColor(c[1], c[2], c[3])
+	s:SetMinMaxValues(0, 1)
+	local bg = s:CreateTexture(nil, "BACKGROUND")
+	bg:SetAllPoints(s)
+	bg:SetColorTexture(0, 0, 0, 0.45)
+	return s
+end
+
+-- A framed box (the tooltip's border): sections, cells, summary strips.
+function UI.Panel(parent)
+	local ok, p = pcall(CreateFrame, "Frame", nil, parent, "BackdropTemplate")
+	if not ok then p = CreateFrame("Frame", nil, parent) end
+	UI.Box(p)
+	return p
+end
+
+-- A row of chips that switch a view (News modes, Members' All / Online / Mains). The selected one
+-- keeps the hover light and a gold border, the look the owner accepted on 0.3.3's profession chips.
+-- modes: { { key, label } }; returns buttons by key and Select(key).
+function UI.Chips(parent, modes, w, onPick)
+	local chips = { buttons = {} }
+	local prev
+	for _, m in ipairs(modes) do
+		local b = UI.Button(parent, m[2], w, function() onPick(m[1]) end)
+		if prev then b:SetPoint("LEFT", prev, "RIGHT", 4, 0) end
+		chips.buttons[m[1]] = b
+		chips.first = chips.first or b
+		prev = b
+	end
+	function chips.Select(key)
+		for k, b in pairs(chips.buttons) do
+			if k == key then b:LockHighlight(); UI.Box(b, 1, 0.82, 0) else b:UnlockHighlight(); UI.Box(b) end
+		end
+	end
+	return chips
+end
+
 -- Column headers in gold with a hairline under them. cols: { { key, label, w, justify, sort } };
 -- sort (optional): { get = fn() -> key, desc; set = fn(key) } makes them clickable with an arrow
 -- on the sorted one. A label gets its column minus the arrow's room. Returns an object whose
@@ -221,9 +319,10 @@ local function hookLinks()
 end
 
 -- A virtualized list: n rows built once and refilled from data on scroll (FauxScrollFrame).
--- build(parent, i) -> row; fill(row, item).
-function UI.List(parent, name, n, build, fill)
-	local rowH = UI.ROW_H
+-- build(parent, i) -> row; fill(row, item). rowH: optional, UI.ROW_H by default.
+UI.ZEBRA = 0.05
+function UI.List(parent, name, n, build, fill, rowH)
+	rowH = rowH or UI.ROW_H
 	local list = { rows = {}, data = {}, n = n }
 	local holder = CreateFrame("Frame", nil, parent)
 	list.frame = holder
@@ -250,7 +349,7 @@ function UI.List(parent, name, n, build, fill)
 		if i % 2 == 0 then
 			local z = row:CreateTexture(nil, "BACKGROUND")
 			z:SetAllPoints(row)
-			z:SetColorTexture(1, 1, 1, 0.04)
+			z:SetColorTexture(1, 1, 1, UI.ZEBRA)
 		end
 		row:SetPoint("TOPLEFT", holder, "TOPLEFT", 0, -(i - 1) * rowH)
 		row:SetPoint("RIGHT", holder, "RIGHT", scroll and -26 or 0, 0)

@@ -285,11 +285,16 @@ ns.commands.probe = function(rest)
 		-- professions of members without the addon (slice 2): does the client offer any?
 		"GetNumGuildTradeSkill", "GetGuildTradeSkillInfo", "QueryGuildMembersForRecipe", "GetGuildMemberRecipes",
 		"C_GuildInfo.QueryGuildMembersForRecipe", "C_GuildInfo.GetGuildRosterInfo",
+		-- 0.3.5 window art: the class icon's first tier and the atlas check behind its second
+		"CLASS_ICON_TCOORDS", "C_Texture.GetAtlasInfo",
 	}
 	local out = {}
 	for _, p in ipairs(list) do out[#out + 1] = (has(p) and "|cff55dd55" or "|cffdd5555") .. p .. "|r" end
 	ns.Print(L.PROBE_TITLE)
 	ns.Print(table.concat(out, "  "))
+	if ns.UI and ns.UI.HasAtlas then
+		ns.Print("atlas groupfinder-icon-class-warrior=" .. tostring(ns.UI.HasAtlas("groupfinder-icon-class-warrior")))
+	end
 	local enabled = ns.Call(C_TradeSkillUI and C_TradeSkillUI.IsGuildTradeSkillsEnabled)
 	ns.Print("IsGuildTradeSkillsEnabled=" .. tostring(enabled))
 	-- how many values the roster gives per member (11 known; more may carry professions)
