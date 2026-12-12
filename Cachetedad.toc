@@ -19,3 +19,4 @@ UI.lua
 RosterPanel.lua
 SearchPanel.lua
 Tooltip.lua
+Versions.lua

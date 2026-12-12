@@ -33,6 +33,8 @@ function UI.NameOf(key)
 	if not display then
 		for _, m in ipairs(Roster.members) do if m.key == key then display = m.display end end
 	end
+	if not display and ns.me and key == ns.me.key then display = ns.me.display end
+	if not display and ns.members[key] then display = select(2, ns.NameKey(ns.members[key])) end
 	return (ns.SplitName(display or key))
 end
 
