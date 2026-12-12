@@ -12,9 +12,21 @@ local spells = {}    -- recipeID -> { [key] = true }   (every recipe, enchants i
 local spellItem = {} -- recipeID -> crafted itemID (0 for enchants)
 local contrib = {}   -- key -> { i = { itemIDs }, r = { recipeIDs } } to undo a character's entries
 local tipCache = {}  -- itemID -> { have, craft } | false
+-- profession name -> { [rkey] = { spell, item, who = { [key] = true } } }; rkey is the spell id,
+-- or -itemID for a recipe the client gave no spell for. Feeds the browse tree.
+local profs = {}
+local recipeProf = {} -- rkey -> profession name
+local dirty = { all = true } -- browse groups to rebuild: "p:<profession>" or "items" -> true
 
 function Index.Clear()
 	has, crafts, spells, spellItem, contrib, tipCache = {}, {}, {}, {}, {}, {}
+	profs, recipeProf, dirty = {}, {}, { all = true }
+end
+
+function Index.RecipeKey(spell, item)
+	if type(spell) == "number" and spell > 0 then return spell end
+	if type(item) == "number" and item > 0 then return -item end
+	return nil
 end
 
 local function remove(key, coll)
@@ -34,7 +46,17 @@ local function remove(key, coll)
 			local t = crafts[item]
 			if t then t[key] = nil; if next(t) == nil then crafts[item] = nil end end
 		end
-		c.ri = nil
+		for _, pr in ipairs(c.rp or {}) do
+			local group = profs[pr[1]]
+			local e = group and group[pr[2]]
+			if e then
+				e.who[key] = nil
+				if next(e.who) == nil then group[pr[2]] = nil end
+				if next(group) == nil then profs[pr[1]] = nil end
+			end
+			dirty["p:" .. pr[1]] = true
+		end
+		c.ri, c.rp = nil, nil
 	end
 	c[coll] = nil
 end
@@ -58,6 +80,7 @@ function Index.Update(coll, key, rec)
 	if coll ~= "i" and coll ~= "r" then return end
 	remove(key, coll)
 	tipCache = {}
+	if coll == "i" then dirty.items = true end
 	local d = rec and type(rec.d) == "table" and rec.d
 	if not d then return end
 	contrib[key] = contrib[key] or {}
@@ -69,11 +92,25 @@ function Index.Update(coll, key, rec)
 		contrib[key].i = ids
 	else
 		-- A recipe is { spellID or 0, crafted itemID or 0 }: the classic window may give no spell id.
-		local rids, items = {}, {}
+		local rids, items, rp = {}, {}, {}
 		for _, p in ipairs(type(d.pr) == "table" and d.pr or {}) do
 			local x = type(p) == "table" and type(p.x) == "table" and p.x or {}
+			local pname = type(p) == "table" and type(p.n) == "string" and p.n ~= "" and p.n or nil
+			local group = pname and profs[pname]
+			if pname and not group then group = {}; profs[pname] = group end
+			if pname then dirty["p:" .. pname] = true end
 			for i = 1, #x - 1, 2 do
 				local rid, item = x[i], x[i + 1]
+				local rkey = group and Index.RecipeKey(rid, item)
+				if rkey then
+					local e = group[rkey]
+					if not e then
+						e = { spell = type(rid) == "number" and rid > 0 and rid or nil, item = type(item) == "number" and item > 0 and item or nil, who = {} }
+						group[rkey] = e
+					end
+					if not e.who[key] then e.who[key] = true; rp[#rp + 1] = { pname, rkey } end
+					recipeProf[rkey] = pname
+				end
 				if type(rid) == "number" and rid > 0 then
 					spells[rid] = spells[rid] or {}
 					if not spells[rid][key] then rids[#rids + 1] = rid end
@@ -87,7 +124,7 @@ function Index.Update(coll, key, rec)
 				end
 			end
 		end
-		contrib[key].r, contrib[key].ri = rids, items
+		contrib[key].r, contrib[key].ri, contrib[key].rp = rids, items, rp
 	end
 end
 
@@ -105,6 +142,23 @@ function Index.Holders(itemID)
 end
 
 function Index.Has(itemID) return has[itemID] end
+function Index.Items() return has end
+function Index.Professions() return profs end
+function Index.RecipeProf(rkey) return rkey and recipeProf[rkey] end
+
+-- Characters that shared anything: { [key] = true }.
+function Index.Contributors()
+	local out = {}
+	for key, c in pairs(contrib) do if c.i or (c.r and (#c.r > 0 or #(c.ri or {}) > 0)) then out[key] = true end end
+	return out
+end
+
+-- Browse groups changed since the last call ("all" after a rebuild); clears the set.
+function Index.TakeDirty()
+	local d = dirty
+	dirty = {}
+	return d
+end
 function Index.Crafters(itemID) return crafts[itemID] end
 
 ---------------------------------------------------------------------------

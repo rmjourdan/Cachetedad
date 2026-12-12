@@ -25,7 +25,7 @@ Open the window with `/kht`. To share your recipes, open each profession window 
 | Comando | Qué hace / What it does |
 |---|---|
 | `/kht` | Abre o cierra la ventana / Opens or closes the window |
-| `/kht buscar <texto o enlace>` | Quién tiene o fabrica algo / Who has or crafts something |
+| `/kht buscar [texto o enlace]` | Sin texto: todo lo compartido, agrupado por profesión y clase de objeto. Con texto: quién lo tiene o fabrica / No text: everything shared, grouped by profession and item class. With text: who has or crafts it |
 | `/kht main [nombre]` | Marca tu main; tus otros personajes se ven como alts / Sets your main; your other characters show as alts |
 | `/kht sync` | Pide ya los datos que te falten / Asks the guild for missing data now |
 | `/kht versiones` | Versión de cada miembro / Each member's version |

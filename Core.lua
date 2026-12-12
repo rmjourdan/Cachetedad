@@ -46,9 +46,9 @@ function ns.Print(msg)
 end
 
 ---------------------------------------------------------------------------
--- Identity. Forever names have a first name and a surname ("Morlhug Felcoil"); chat and the
--- roster may give "Morlhug-Felcoil" or "Morlhug Felcoil-Realm". One normalizer for all of them.
--- Returns key (lowercase, used everywhere as the id), display ("Morlhug Felcoil").
+-- Identity. Forever names have a first name and a surname ("Thrall Doomhammer"); chat and the
+-- roster may give "Thrall-Doomhammer" or "Thrall Doomhammer-Realm". One normalizer for all of them.
+-- Returns key (lowercase, used everywhere as the id), display ("Thrall Doomhammer").
 ---------------------------------------------------------------------------
 function ns.NameKey(raw)
 	if type(raw) ~= "string" or ns.IsSecret(raw) then return nil end
@@ -62,7 +62,7 @@ function ns.NameKey(raw)
 	return s:lower(), s
 end
 
--- "Morlhug Felcoil" -> "Morlhug", "Felcoil"
+-- "Thrall Doomhammer" -> "Thrall", "Doomhammer"
 function ns.SplitName(display)
 	if type(display) ~= "string" then return "?", "" end
 	local first, rest = display:match("^(%S+)%s+(.+)$")
@@ -342,7 +342,9 @@ ns.On("GUILD_ROSTER_UPDATE", function()
 	if ns.ready or not (ns.guildKey and ns.me and ns.db) then return end
 	if not resolveMe() then return end
 	ns.ready = true
-	ns.db.chars[ns.me.key] = { g = ns.guildKey, n = ns.me.display, c = ns.me.class }
+	local c = ns.db.chars[ns.me.key] or {}   -- keep per-character settings (browse state)
+	c.g, c.n, c.c = ns.guildKey, ns.me.display, ns.me.class
+	ns.db.chars[ns.me.key] = c
 	ns.Fire("HMD_READY")
 end)
 
