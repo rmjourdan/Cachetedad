@@ -60,21 +60,38 @@ function UI.Button(parent, label, w, onClick)
 	return b
 end
 
+-- The selectable options of a menu, submenus flattened in order.
+function UI.Leaves(options, out)
+	out = out or {}
+	for _, o in ipairs(options) do
+		if o.children then UI.Leaves(o.children, out) else out[#out + 1] = o end
+	end
+	return out
+end
+
 -- A context menu (MenuUtil) of radio options; without MenuUtil a click picks the next option.
--- options: { { value, label } }, current() -> value, pick(value). nil value = "all".
+-- options: { { value, label } or { label, children = options } (a submenu) }, current() -> value,
+-- pick(value). nil value = "all".
 function UI.Choose(owner, allLabel, options, current, pick)
 	if MenuUtil and MenuUtil.CreateContextMenu then
+		local function add(parent, o)
+			if o.children then
+				local sub = parent:CreateButton(o.label)
+				for _, c in ipairs(o.children) do add(sub, c) end
+			else
+				parent:CreateRadio(o.label, function() return current() == o.value end, function() pick(o.value) end)
+			end
+		end
 		MenuUtil.CreateContextMenu(owner, function(_, root)
 			root:CreateRadio(allLabel, function() return current() == nil end, function() pick(nil) end)
-			for _, o in ipairs(options) do
-				root:CreateRadio(o.label, function() return current() == o.value end, function() pick(o.value) end)
-			end
+			for _, o in ipairs(options) do add(root, o) end
 		end)
 		return
 	end
+	local leaves = UI.Leaves(options)
 	local idx = 0
-	for i, o in ipairs(options) do if o.value == current() then idx = i end end
-	local nextOpt = options[idx + 1]
+	for i, o in ipairs(leaves) do if o.value == current() then idx = i end end
+	local nextOpt = leaves[idx + 1]
 	pick(nextOpt and nextOpt.value or nil)
 end
 

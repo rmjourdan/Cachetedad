@@ -67,7 +67,7 @@ local names = { item = itemName, spell = spellName }
 local function refresh(_, f)
 	local st = state()
 	-- a saved category that no longer exists (profession dropped, items gone) would hide everything
-	local cats = Browse.Categories()
+	local cats = Browse.Categories(names)
 	if st.cat and Browse.Label(st.cat, cats, nil) == nil then st.cat = nil end
 	seen = {}
 	for _, row in ipairs(Roster.Rows()) do seen[row.key] = row.seen end
@@ -76,7 +76,7 @@ local function refresh(_, f)
 		local results, missing = Index.Search(q, names, Roster.IsOnline)
 		local kept = {}
 		for _, r in ipairs(results) do
-			if Browse.Accept(r, st, Roster.IsOnline) then kept[#kept + 1] = r end
+			if Browse.Accept(r, st, Roster.IsOnline, names) then kept[#kept + 1] = r end
 		end
 		list:SetData(kept, reset)
 		-- results hidden by a filter are not "nobody has it"
@@ -218,7 +218,7 @@ local function build(panel, f)
 	box:SetPoint("TOPLEFT", f, "TOPLEFT", 70, -33)
 	if box.Instructions then box.Instructions:SetText(L.SEARCH_HINT) end
 	catBtn = UI.Button(panel, L.CAT_ALL, 150, function(self)
-		UI.Choose(self, L.CAT_ALL, Browse.Categories(), function() return state().cat end,
+		UI.Choose(self, L.CAT_ALL, Browse.Categories(names), function() return state().cat end,
 			function(v) state().cat = v; filtered() end)
 	end)
 	catBtn:SetPoint("LEFT", box, "RIGHT", 10, 0)

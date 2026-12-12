@@ -13,19 +13,65 @@ local profCache = {}   -- profession -> { entries, sorted, missing }
 local itemCache        -- classID -> { id, label, entries, sorted, missing }
 local classes = {}     -- itemID -> { id, label }
 
--- The client's item class for an item (instant data, no server query), cached once known.
-function Browse.ItemClass(id)
+-- The client's instant data for an item (no server query), cached once known:
+-- { id = classID, label = class name, sub = subclassID, subLabel, slot = equip slot token }.
+local function instant(id)
 	local c = classes[id]
 	if c then return c end
-	local instant = (C_Item and C_Item.GetItemInfoInstant) or _G.GetItemInfoInstant
-	local _, label, _, _, _, classID = ns.Call(instant, id)
-	label, classID = ns.Clean(label), ns.Clean(classID)
+	local fn = (C_Item and C_Item.GetItemInfoInstant) or _G.GetItemInfoInstant
+	local _, label, subLabel, slot, _, classID, subID = ns.Call(fn, id)
+	label, subLabel, slot = ns.Clean(label), ns.Clean(subLabel), ns.Clean(slot)
+	classID, subID = ns.Clean(classID), ns.Clean(subID)
 	if type(classID) == "number" and type(label) == "string" and label ~= "" then
-		c = { id = classID, label = label }
+		c = { id = classID, label = label, sub = type(subID) == "number" and subID or nil,
+			subLabel = type(subLabel) == "string" and subLabel ~= "" and subLabel or nil,
+			slot = type(slot) == "string" and slot ~= "" and slot or nil }
 		classes[id] = c
 		return c
 	end
-	return { id = -1, label = L.CAT_OTHER }   -- not cached: the client may know it later
+	return nil   -- not cached: the client may know it later
+end
+
+function Browse.ItemClass(id)
+	return instant(id) or { id = -1, label = L.CAT_OTHER }
+end
+
+-- Robes and chests are the same piece.
+local SAME_SLOT = { INVTYPE_ROBE = "INVTYPE_CHEST" }
+
+-- Subgroup of a recipe inside its profession: a stable key (the same on every client, whatever
+-- its language) and a label for this client. Sources, best first:
+--   1. "cat:<id>"  the trade-skill category the crafter's client published (0.1.4 records)
+--   2. "slot:<INVTYPE_x>" or "class:<classID>:<subclassID>"  from the crafted item
+--   3. "name:<prefix>"  an enchant with no item: its spell name before " - " or ":" (this
+--      client's language only, so every row on this client agrees)
+--   4. "other"
+function Browse.RecipeKind(e, names)
+	if e.cat then
+		local T = C_TradeSkillUI
+		local ci = T and ns.Call(T.GetCategoryInfo, e.cat)
+		local label = type(ci) == "table" and ns.Clean(ci.name) or nil
+		if type(label) ~= "string" or label == "" then label = Index.CategoryName(e.cat) end
+		return "cat:" .. e.cat, label or L.CAT_OTHER
+	end
+	local c = e.item and instant(e.item)
+	if c then
+		if c.slot and c.slot ~= "INVTYPE_NON_EQUIP_IGNORE" and c.slot ~= "INVTYPE_NON_EQUIP" then
+			local slot = SAME_SLOT[c.slot] or c.slot
+			local label = _G[slot]
+			return "slot:" .. slot, type(label) == "string" and label or (slot:gsub("^INVTYPE_", ""))
+		end
+		return "class:" .. c.id .. ":" .. tostring(c.sub or 0), c.subLabel or c.label
+	end
+	local spell = not e.item and e.spell and names.spell(e.spell)
+	if type(spell) == "string" then
+		local cut = spell:find(" %- ") or spell:find(":")
+		if cut and cut > 1 then
+			local prefix = spell:sub(1, cut - 1):gsub("%s+$", "")
+			return "name:" .. prefix:lower(), prefix
+		end
+	end
+	return "other", L.CAT_OTHER
 end
 
 local function sync()
@@ -40,16 +86,20 @@ local function sync()
 	end
 end
 
-local function profGroup(name)
-	local g = profCache[name]
-	if not g then
-		g = { entries = {} }
+-- A profession's recipes split into subgroups: { [key] = { id = key, label, entries } }.
+local function profGroups(name, names)
+	local subs = profCache[name]
+	if not subs then
+		subs = {}
 		for _, e in pairs(Index.Professions()[name] or {}) do
+			local key, label = Browse.RecipeKind(e, names)
+			local g = subs[key]
+			if not g then g = { id = key, label = label, entries = {} }; subs[key] = g end
 			g.entries[#g.entries + 1] = { spell = e.spell, item = e.item, who = e.who }
 		end
-		profCache[name] = g
+		profCache[name] = subs
 	end
-	return g
+	return subs
 end
 
 local function itemGroups()
@@ -89,7 +139,9 @@ end
 
 -- Item or spell names arrived: groups that sorted unnamed entries last sort again when shown.
 function Browse.NamesChanged()
-	for _, g in pairs(profCache) do if g.missing then g.sorted = false end end
+	for _, subs in pairs(profCache) do
+		for _, g in pairs(subs) do if g.missing then g.sorted = false end end
+	end
 	for _, g in pairs(itemCache or {}) do if g.missing then g.sorted = false end end
 end
 
@@ -135,15 +187,45 @@ local function countPassing(g, state, online)
 	return n
 end
 
--- state: { cat = nil | "p:<profession>" | "items" | "c:<classID>", member = key, online = bool,
---          open = { [groupID] = true } }
+-- Subgroups sorted by label, "Other" last.
+local function ordered(subs)
+	local list = {}
+	for _, g in pairs(subs) do list[#list + 1] = g end
+	table.sort(list, function(a, b)
+		local oa, ob = a.id == "other" or a.id == -1, b.id == "other" or b.id == -1
+		if oa ~= ob then return ob end
+		return a.label < b.label
+	end)
+	return list
+end
+
+local function professionNames()
+	local out = {}
+	for name in pairs(Index.Professions()) do out[#out + 1] = name end
+	table.sort(out)
+	return out
+end
+
+-- The category filter: nil, "p:<profession>", "p:<profession>/<subgroup key>", "items" or
+-- "c:<classID>". Returns the top-level group it selects and the subgroup, if any.
+local function parseCat(cat)
+	if not cat then return nil end
+	if cat == "items" then return "items" end
+	if cat:sub(1, 2) == "c:" then return "items", cat end
+	local prof, sub = cat:match("^p:([^/]+)/(.+)$")
+	if prof then return "p:" .. prof, "p:" .. prof .. "/" .. sub end
+	return cat
+end
+
+-- state: { cat = see parseCat, member = key, online = bool, open = { [groupID] = true } }
 -- deps: { names = { item = fn, spell = fn }, online = fn(key) -> bool }
 -- Rows: group { id, label, count, depth, open }; entry { item, spell, recipe, depth, people,
 -- person (when only one) }; person { key, online, count, where, depth }.
+-- Each profession and "Items" is a top-level group whose subgroups hold the entries.
 function Browse.Rows(state, deps)
 	sync()
 	local rows, online, open = {}, deps.online, state.open or {}
-	local cat = state.cat
+	local top, onlySub = parseCat(state.cat)
 	local function emitGroup(g, gid, label, depth, recipe, forced)
 		local count = countPassing(g, state, online)
 		if count == 0 then return 0 end
@@ -167,28 +249,18 @@ function Browse.Rows(state, deps)
 		end
 		return count
 	end
-
-	local names = {}
-	for name in pairs(Index.Professions()) do names[#names + 1] = name end
-	table.sort(names)
-	for _, name in ipairs(names) do
-		local gid = "p:" .. name
-		if not cat or cat == gid then emitGroup(profGroup(name), gid, name, 0, true, cat == gid) end
-	end
-
-	if not cat or cat == "items" or cat:sub(1, 2) == "c:" then
-		local list = {}
-		for _, g in pairs(itemGroups()) do list[#list + 1] = g end
-		table.sort(list, function(a, b) return a.label < b.label end)
-		local header = { kind = "group", id = "items", label = L.CAT_ITEMS, count = 0, depth = 0 }
-		header.open = cat ~= nil or open.items == true
+	-- A top-level group with subgroups; subID(g) gives each subgroup's id.
+	local function emitParent(gid, label, subs, subID, recipe)
+		if top and top ~= gid then return end
+		local header = { kind = "group", id = gid, label = label, count = 0, depth = 0 }
+		header.open = top == gid or open[gid] == true
 		rows[#rows + 1] = header
 		local at = #rows
-		for _, g in ipairs(list) do
-			local gid = "c:" .. g.id
-			if not cat or cat == "items" or cat == gid then
+		for _, g in ipairs(ordered(subs)) do
+			local sid = subID(g)
+			if not onlySub or onlySub == sid then
 				if header.open then
-					header.count = header.count + emitGroup(g, gid, g.label, 1, false, cat == gid)
+					header.count = header.count + emitGroup(g, sid, g.label, 1, recipe, onlySub == sid)
 				else
 					header.count = header.count + countPassing(g, state, online)
 				end
@@ -196,23 +268,35 @@ function Browse.Rows(state, deps)
 		end
 		if header.count == 0 then table.remove(rows, at) end
 	end
+
+	for _, name in ipairs(professionNames()) do
+		local gid = "p:" .. name
+		emitParent(gid, name, profGroups(name, deps.names), function(g) return gid .. "/" .. g.id end, true)
+	end
+	emitParent("items", L.CAT_ITEMS, itemGroups(), function(g) return "c:" .. g.id end, false)
 	return rows
 end
 
--- Filter menus: categories present in the index, and the members who shared anything.
-function Browse.Categories()
+-- Filter menu: one submenu per profession (the whole profession, then each subgroup) and one
+-- for items (all, then each class). Leaves carry `full`, the text the button shows.
+function Browse.Categories(names)
 	sync()
+	names = names or { item = function() return nil end, spell = function() return nil end }
 	local out = {}
-	local names = {}
-	for name in pairs(Index.Professions()) do names[#names + 1] = name end
-	table.sort(names)
-	for _, name in ipairs(names) do out[#out + 1] = { value = "p:" .. name, label = name } end
-	local list = {}
-	for _, g in pairs(itemGroups()) do list[#list + 1] = g end
+	for _, name in ipairs(professionNames()) do
+		local children = { { value = "p:" .. name, label = L.CAT_WHOLE, full = name } }
+		for _, g in ipairs(ordered(profGroups(name, names))) do
+			children[#children + 1] = { value = "p:" .. name .. "/" .. g.id, label = g.label, full = name .. ": " .. g.label }
+		end
+		out[#out + 1] = { label = name, children = children }
+	end
+	local list = ordered(itemGroups())
 	if #list > 0 then
-		out[#out + 1] = { value = "items", label = L.CAT_ITEMS }
-		table.sort(list, function(a, b) return a.label < b.label end)
-		for _, g in ipairs(list) do out[#out + 1] = { value = "c:" .. g.id, label = L.CAT_ITEMS .. ": " .. g.label } end
+		local children = { { value = "items", label = L.CAT_WHOLE, full = L.CAT_ITEMS } }
+		for _, g in ipairs(list) do
+			children[#children + 1] = { value = "c:" .. g.id, label = g.label, full = L.CAT_ITEMS .. ": " .. g.label }
+		end
+		out[#out + 1] = { label = L.CAT_ITEMS, children = children }
 	end
 	return out
 end
@@ -225,19 +309,25 @@ function Browse.Members(nameOf)
 end
 
 -- Whether a typed-search result passes the filters (the same filters apply to both modes).
-function Browse.Accept(r, state, online)
+function Browse.Accept(r, state, online, names)
 	if not passes(r.key, state, online) then return false end
 	local cat = state.cat
 	if not cat then return true end
 	if r.kind == "craft" then
-		local prof = Index.RecipeProf(Index.RecipeKey(r.spell, r.item))
-		return prof ~= nil and cat == "p:" .. prof
+		local rkey = Index.RecipeKey(r.spell, r.item)
+		local prof = Index.RecipeProf(rkey)
+		if not prof then return false end
+		local top, sub = parseCat(cat)
+		if top ~= "p:" .. prof then return false end
+		if not sub then return true end
+		local e = Index.Professions()[prof] and Index.Professions()[prof][rkey]
+		return e ~= nil and sub == "p:" .. prof .. "/" .. (Browse.RecipeKind(e, names))
 	end
 	if cat == "items" then return true end
 	return cat == "c:" .. Browse.ItemClass(r.item).id
 end
 
 function Browse.Label(value, options, default)
-	for _, o in ipairs(options) do if o.value == value then return o.label end end
+	for _, o in ipairs(ns.UI.Leaves(options)) do if o.value == value then return o.full or o.label end end
 	return default
 end

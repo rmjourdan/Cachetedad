@@ -258,16 +258,28 @@ local function readModern(T)
 	local name = type(base) == "table" and ns.Clean(base.professionName) or nil
 	if not name and type(child) == "table" then name = ns.Clean(child.parentProfessionName) or ns.Clean(child.professionName) end
 	local ids = ns.Call(T.GetAllRecipeIDs) or ns.Call(T.GetFilteredRecipeIDs) or {}
-	local x = {}
+	-- c: the trade-skill category id of each recipe (0 = none), a number every client shares
+	-- whatever its language; cn: { id, name, ... } names for clients that cannot look an id up.
+	local x, c, cn, named = {}, {}, {}, {}
 	for _, id in ipairs(type(ids) == "table" and ids or {}) do
 		local info = ns.Call(T.GetRecipeInfo, id)
 		if type(info) == "table" and info.learned and #x < MAX_RECIPES * 2 then
 			local sch = ns.Call(T.GetRecipeSchematic, id, false)
 			x[#x + 1] = id
 			x[#x + 1] = type(sch) == "table" and ns.Clean(sch.outputItemID) or 0
+			local cat = ns.Clean(info.categoryID)
+			cat = type(cat) == "number" and cat > 0 and cat or 0
+			c[#c + 1] = cat
+			if cat > 0 and not named[cat] then
+				named[cat] = true
+				local ci = ns.Call(T.GetCategoryInfo, cat)
+				local cname = type(ci) == "table" and ns.Clean(ci.name)
+				if type(cname) == "string" and cname ~= "" then cn[#cn + 1] = cat; cn[#cn + 1] = cname end
+			end
 		end
 	end
-	return name, x
+	if not next(named) then c, cn = nil, nil end
+	return name, x, c, cn
 end
 
 local ENCHANTING = 333   -- skill line id of Enchanting, the only profession using the craft window
@@ -292,7 +304,7 @@ end
 
 -- Scan attempts persist per character: scans[charKey][profession or ""] = { at, n, api, result }.
 -- An unsuccessful attempt never overwrites an earlier successful one.
-local function scanned(api, result, name, x)
+local function scanned(api, result, name, x, c, cn)
 	local n = x and #x / 2 or 0
 	if result ~= "linked" and ns.db and ns.me then
 		ns.db.scans = ns.db.scans or {}
@@ -307,7 +319,7 @@ local function scanned(api, result, name, x)
 		if result == "ok" and mine[""] and mine[""].api == api then mine[""] = nil end
 	end
 	if result ~= "ok" then return nil end
-	return name, x
+	return name, x, c, cn
 end
 
 -- Returns profession name and the flat recipe list of the open window, or nil. Forever keeps the
@@ -318,17 +330,17 @@ function Collect.ReadTradeSkill()
 	if T and (ns.Call(T.IsTradeSkillLinked) or ns.Call(T.IsTradeSkillGuild) or ns.Call(T.IsNPCCrafting)) then
 		return scanned("trade", "linked")
 	end
-	local api, name, x = "trade-classic", nil, nil
+	local api, name, x, c, cn = "trade-classic", nil, nil, nil, nil
 	if _G.GetNumTradeSkills then name, x = readClassic() end
 	local modern = T and (T.GetAllRecipeIDs or T.GetFilteredRecipeIDs)
 	if modern and (not x or #x == 0) then
-		local mName, mx = readModern(T)
-		if mx and #mx > 0 then api, x = "trade-modern", mx end
+		local mName, mx, mc, mcn = readModern(T)
+		if mx and #mx > 0 then api, x, c, cn = "trade-modern", mx, mc, mcn end
 		if not validName(name) then name = mName end
 	end
 	if not validName(name) then return scanned(api, "noname", nil, x) end
 	if not x or #x == 0 then return scanned(api, "empty", name, x) end
-	return scanned(api, "ok", name, x)
+	return scanned(api, "ok", name, x, c, cn)
 end
 
 -- The classic craft window (Enchanting): a recipe is its enchant spell and/or its crafted item
@@ -354,13 +366,18 @@ function Collect.ReadCraft()
 	return scanned("craft", "ok", name, x)
 end
 
-function Collect.PublishRecipes(name, x)
+-- Record format: d = { v = 2, pr = { { n, at, x, c, cn } } }. v and the optional c / cn (recipe
+-- categories, see readModern) are new in 0.1.4; 0.1.3 clients read only n and x, and 0.1.4
+-- reads a record without them by deriving groups from the crafted item.
+local RECORD_VERSION = 2
+
+function Collect.PublishRecipes(name, x, c, cn)
 	if not (ns.ready and validName(name)) then return end
 	local g = ns.GuildDB()
 	local old = g and g.recs.r[ns.me.key]
 	local known = {}
 	for _, p in ipairs(Collect.Professions()) do known[p.n] = true end
-	local pr = { { n = name, at = ns.Now(), x = x } }
+	local pr = { { n = name, at = ns.Now(), x = x, c = c, cn = cn } }
 	for _, e in ipairs(old and type(old.d) == "table" and type(old.d.pr) == "table" and old.d.pr or {}) do
 		-- keep the other professions we still have (unlearned ones drop out)
 		if type(e) == "table" and validName(e.n) and e.n ~= name and (known[e.n] or next(known) == nil) then pr[#pr + 1] = e end
@@ -370,11 +387,13 @@ function Collect.PublishRecipes(name, x)
 	if old and type(old.d) == "table" and type(old.d.pr) == "table" and #old.d.pr == #pr then
 		local same = true
 		for i, e in ipairs(pr) do
-			if old.d.pr[i].n ~= e.n or ns.Sync.Hash(old.d.pr[i].x) ~= ns.Sync.Hash(e.x) then same = false end
+			local o = old.d.pr[i]
+			-- categories count too, so a 0.1.3 record gains them the next time the window opens
+			if o.n ~= e.n or ns.Sync.Hash(o.x) ~= ns.Sync.Hash(e.x) or ns.Sync.Hash(o.c or 0) ~= ns.Sync.Hash(e.c or 0) then same = false end
 		end
 		if same then return end
 	end
-	ns.Sync.Publish("r", { pr = pr })
+	ns.Sync.Publish("r", { v = RECORD_VERSION, pr = pr })
 end
 
 -- Read soon after the window opens or changes (it may be closed again within seconds).
