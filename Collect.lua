@@ -150,8 +150,9 @@ local statsDue = true
 
 -- Profile record format: d.v = 2 (0.3.0) adds ra (race id), tl (talent trees), g / gp (gear,
 -- partial), st (stats), pf[].id and ga / ta / pa (when gear, talents and professions last
--- changed). 0.2.x clients read only n, c, l, s, il, pf, mn and relay the rest untouched.
-local PROFILE_VERSION = 2
+-- changed). d.v = 3 (0.3.3) adds ev / kn (milestones and news, Events.lua). 0.2.x clients read
+-- only n, c, l, s, il, pf, mn and relay the rest untouched.
+local PROFILE_VERSION = 3
 
 function Collect.Profile()
 	local me = ns.me
@@ -175,6 +176,7 @@ function Collect.Profile()
 		mn = (main and main ~= me.key) and main or nil,
 		ra = num(race), tl = trees, g = gear, gp = partial, st = st,
 	}
+	d.ev, d.kn = ns.Events.ForProfile(prev)
 	-- A section keeps its time until its content changes, so the record only moves when data does.
 	local H, now = ns.Sync.Hash, ns.Now()
 	local function stamp(field, ...)
@@ -302,6 +304,7 @@ function Collect.PublishInventory(withBank)
 		data.k = flatten(scanContainers(Collect.BankIds()))
 		data.ka = ns.Now()
 	end
+	ns.Events.SeeInventory(data, withBank)
 	ns.Sync.Publish("i", data)
 end
 

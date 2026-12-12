@@ -21,7 +21,7 @@ local TYPE_LABEL = {
 }
 -- Every colour reads on the striped and the hovered row: red and the greys stay above 0.69 lightness.
 local RED, GREY, WHITE, DIM = "|cffff5a5a", "|cffb0b0b0", "|cffe6e6e6", "|cffc0c0c0"
-local DASH, MARK = "|cff808080-|r", " |cffffd100*|r"
+local DASH, MARK = "|cff808080-|r", "|cffffd100*|r "   -- the mark leads, so a cut name keeps it
 local TOGGLE_OPEN, TOGGLE_CLOSED = "Interface\\Buttons\\UI-MinusButton-Up", "Interface\\Buttons\\UI-PlusButton-Up"
 local TRADE_YES, TRADE_NO = "Interface\\RaidFrame\\ReadyCheck-Ready", "Interface\\RaidFrame\\ReadyCheck-NotReady"
 local BAR = "Interface\\TargetingFrame\\UI-StatusBar"
@@ -332,8 +332,8 @@ local function fillRow(row, e)
 	local c = row.cells
 	local name = recipeName(e) or ("|cff808080spell:" .. e.s .. "|r")
 	local hex = e.learnable and qualityHex(e.i)
-	c.name:SetText((e.learnable and (hex and ("|c" .. hex .. name .. "|r") or name) or (DIM .. name .. "|r"))
-		.. ((e.twin or e.hidden == "variant") and MARK or ""))
+	c.name:SetText(((e.twin or e.hidden == "variant") and MARK or "")
+		.. (e.learnable and (hex and ("|c" .. hex .. name .. "|r") or name) or (DIM .. name .. "|r")))
 	row.icon:SetTexture(icon(e))
 	row.icon:SetDesaturated(not e.learnable)
 	local prof = rankOf(state().prof or "")
@@ -400,6 +400,7 @@ local function build(panel, f)
 	list.frame:SetPoint("TOPLEFT", f.Inset, "TOPLEFT", 4, -24)
 	list.frame:SetPoint("BOTTOMRIGHT", f.Inset, "BOTTOMRIGHT", -4, 4)
 	empty = UI.Text(panel, "GameFontDisable", "CENTER", 600)
+	empty:SetWordWrap(true)   -- "open the profession window once..." runs past one line in Spanish
 	empty:SetPoint("TOP", f.Inset, "TOP", 0, -60)
 	local m = UI.missing
 	m.list, m.profBtn, m.chips, m.srcBtn, m.hiddenBtn, m.status, m.empty, m.search, m.headers =

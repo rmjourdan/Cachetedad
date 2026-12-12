@@ -217,7 +217,15 @@ local function onRecord(g, sender, msg)
 	local mine = g.recs[coll][key]
 	if st ~= "own" and mine and msg.rev >= mine.rev then ns.Net.Drop("r:" .. pk) end
 	if st == "own" then
-		if Sync.AdoptOwn(g, coll, key, rec, ns.Now()) then
+		local adopted = Sync.AdoptOwn(g, coll, key, rec, ns.Now())
+		-- milestone times cannot be read again from the client: keep both histories, so a wiped
+		-- SavedVariables or a second PC never erases what was earned
+		local mine = g.recs[coll][key]
+		if coll == "p" and mine and type(mine.d) == "table" and mine.d ~= rec.d and ns.Events.UnionInto(mine.d, rec.d) then
+			g.sigs[coll .. ":" .. key] = nil
+			if not adopted then mine.rev, mine.at = mine.rev + 1, ns.Now(); adopted = mine end
+		end
+		if adopted then
 			ns.Count("ownAdopted")
 			Sync.SendRecord(coll, key)
 		end
