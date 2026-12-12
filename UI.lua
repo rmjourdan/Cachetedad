@@ -167,6 +167,19 @@ function UI.Bar(parent, w, h, color)
 	return s
 end
 
+-- A section head: a small grey uppercase label at x, y of anchor and a gold hairline after it up to
+-- rightEdge (x of anchor). The rule hangs from the label alone, so it always sits on the label's line.
+function UI.SectionHead(parent, anchor, text, x, y, rightEdge)
+	local t = UI.Text(parent, "GameFontDisableSmall", "LEFT")
+	t:SetText(text:upper())
+	t:SetPoint("TOPLEFT", anchor, "TOPLEFT", x, y)
+	t.rule = parent:CreateTexture(nil, "ARTWORK")
+	t.rule:SetColorTexture(1, 0.82, 0, 0.25)
+	t.rule:SetSize(math.max(1, rightEdge - x - t:GetStringWidth() - 6), 1)
+	t.rule:SetPoint("LEFT", t, "RIGHT", 6, 0)
+	return t
+end
+
 -- A framed box (the tooltip's border): sections, cells, summary strips.
 function UI.Panel(parent)
 	local ok, p = pcall(CreateFrame, "Frame", nil, parent, "BackdropTemplate")

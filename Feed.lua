@@ -6,7 +6,7 @@ local L = ns.L
 local UI, Events = ns.UI, ns.Events
 
 local view, kind = "feed", nil   -- view: "feed" | "levels" | "profs"; kind: feed filter
-local list, kindBtn, counts, empty, grid, chips, feedView, gridView, strip, legend
+local list, kindBtn, counts, empty, grid, chips, feedView, gridView, strip, legend, insetRef
 local KINDS = { level = { level = true, first = true }, item = { item = true }, kill = { kill = true } }
 local ICONS = {
 	level = "Interface\\Icons\\Spell_Holy_SurgeOfLight", first = "Interface\\Icons\\INV_Misc_Coin_01",
@@ -150,7 +150,7 @@ local function buildGrid(parent)
 			cell.name = UI.Text(cell, "GameFontHighlightSmall", "LEFT")
 			cell.sub = UI.Text(cell, "GameFontHighlightSmall", "LEFT")
 			cell.sub:SetTextColor(UI.GREY[1], UI.GREY[2], UI.GREY[3])
-			cell.bar = UI.Bar(cell, 34, 4)   -- beside the "leads at" text, so it never covers a line
+			cell.bar = UI.Bar(cell, 24, 4)   -- beside the "leads at" text, so it never covers a line
 			cell.bar:SetPoint("LEFT", cell.sub, "RIGHT", 4, 0)
 			-- a long name is cut by the cell: the tooltip has it whole
 			cell:EnableMouse(true)
@@ -198,21 +198,24 @@ local function fillCell(cell, state, m, n)
 	local mark = state.state == "first" and UI.ART.first or state.state == "reached" and UI.ART.reached or nil
 	cell.mark:SetShown(mark ~= nil)
 	if mark then cell.mark:SetTexture(mark); cell.mark:SetAlpha(state.state == "reached" and 0.6 or 1) end
+	-- Widths are set, not derived from anchors, so the fit check can measure them.
 	local x = mark and 22 or 7
-	local right = state.state == "lead" and -44 or -5   -- room for the bar
+	local barRoom = state.state == "lead" and 29 or 0   -- the bar (24) and its gap
+	local hasSub = state.state == "first" or state.state == "lead"
+	local w = cell:GetWidth()
+	local subW = grid.twoLines and (w - x - 5 - barRoom) or 86
 	cell.name:ClearAllPoints()
 	cell.sub:ClearAllPoints()
-	if grid.twoLines then
+	cell.sub:SetWidth(math.max(subW, 1))
+	if grid.twoLines and hasSub then
 		cell.name:SetPoint("TOPLEFT", cell, "TOPLEFT", x, -4)
-		cell.name:SetPoint("RIGHT", cell, "RIGHT", -5, 0)
+		cell.name:SetWidth(math.max(w - x - 5, 1))
 		cell.sub:SetPoint("TOPLEFT", cell.name, "BOTTOMLEFT", 0, -1)
-		cell.sub:SetPoint("RIGHT", cell, "RIGHT", right, 0)
 		cell.sub:SetJustifyH("LEFT")
-	else
+	else   -- one line: centred, the sub (if any) right-aligned before the bar
 		cell.name:SetPoint("LEFT", cell, "LEFT", x, 1)
-		cell.name:SetPoint("RIGHT", cell, "RIGHT", right - 62, 1)
-		cell.sub:SetPoint("RIGHT", cell, "RIGHT", right, 1)
-		cell.sub:SetWidth(58)
+		cell.name:SetWidth(math.max(w - x - 5 - (hasSub and (subW + 4 + barRoom) or 0), 1))
+		cell.sub:SetPoint("RIGHT", cell, "RIGHT", -5 - barRoom, 1)
 		cell.sub:SetJustifyH("RIGHT")
 	end
 	cell.name:SetTextColor(1, 1, 1)
@@ -286,16 +289,16 @@ local function buildStrip(parent, inset)
 	s:SetHeight(STRIP_H)
 	s.stats = {}
 	for i, label in ipairs({ L.ACH_STAT_FIRSTS, L.ACH_STAT_REACHED, L.ACH_STAT_OPEN }) do
-		local v = UI.Text(s, "GameFontHighlightLarge", "RIGHT", 36)
-		v:SetPoint("LEFT", s, "LEFT", 8 + (i - 1) * 112, 0)
-		local t = UI.Text(s, "GameFontDisableSmall", "LEFT", 70)
+		local v = UI.Text(s, "GameFontHighlightLarge", "RIGHT", 30)
+		v:SetPoint("LEFT", s, "LEFT", 8 + (i - 1) * 104, 0)
+		local t = UI.Text(s, "GameFontDisableSmall", "LEFT", 64)
 		t:SetPoint("LEFT", v, "RIGHT", 5, 0)
 		t:SetText(label)
 		s.stats[i] = { value = v, label = t }
 	end
 	s.stats[1].value:SetTextColor(1, 0.82, 0)
-	s.latestLabel = UI.Text(s, "GameFontDisableSmall", "LEFT", 60)
-	s.latestLabel:SetPoint("LEFT", s, "LEFT", 346, 0)
+	s.latestLabel = UI.Text(s, "GameFontDisableSmall", "LEFT", 52)
+	s.latestLabel:SetPoint("LEFT", s, "LEFT", 322, 0)
 	s.latestLabel:SetText(L.ACH_LATEST)
 	s.none = UI.Text(s, "GameFontDisableSmall", "LEFT", 300)
 	s.none:SetPoint("LEFT", s.latestLabel, "RIGHT", 6, 0)
@@ -304,15 +307,21 @@ local function buildStrip(parent, inset)
 	for i = 1, 3 do
 		local e = {}
 		e.icon = UI.NewIcon(s, 20)
-		e.icon:SetPoint("LEFT", s, "LEFT", 410 + (i - 1) * 116, 0)
-		e.name = UI.Text(s, "GameFontHighlightSmall", "LEFT", 90)
+		e.icon:SetPoint("LEFT", s, "LEFT", 378 + (i - 1) * 130, 0)
+		e.name = UI.Text(s, "GameFontHighlightSmall", "LEFT", 104)
 		e.name:SetPoint("TOPLEFT", e.icon, "TOPRIGHT", 4, 1)
-		e.sub = UI.Text(s, "GameFontHighlightSmall", "LEFT", 90)
+		e.sub = UI.Text(s, "GameFontHighlightSmall", "LEFT", 104)
 		e.sub:SetTextColor(UI.GREY[1], UI.GREY[2], UI.GREY[3])
 		e.sub:SetPoint("BOTTOMLEFT", e.icon, "BOTTOMRIGHT", 4, -1)
 		s.latest[i] = e
 	end
 	return s
+end
+
+-- "Level 40 · 12/11" or "225 · 12/11": always the short date, it has to fit 104 px.
+local function latestSub(e)
+	local day = date and date("%d/%m", e.at) or ""
+	return (e.kind == "first" and L.LEVEL_N:format(e.v) or tostring(e.v)) .. " · " .. day
 end
 
 local function fillStrip(m, firsts, reached, open)
@@ -328,11 +337,10 @@ local function fillStrip(m, firsts, reached, open)
 			if want == "first" then
 				local c = m.chars[e.key]
 				UI.ClassIcon(slot.icon, c and c.class)
-				slot.sub:SetText(L.LEVEL_N:format(e.v) .. " · " .. when(e.at, m.now))
 			else
-				UI.Icon(slot.icon, m.profIcons[e.line])
-				slot.sub:SetText((m.profNames[e.line] or "") .. " " .. e.v .. " · " .. when(e.at, m.now))
+				UI.Icon(slot.icon, m.profIcons[e.line])   -- the icon names the profession
 			end
+			slot.sub:SetText(latestSub(e))
 			slot.name:SetText(who(m.chars, e.key))
 		end
 	end
@@ -426,11 +434,13 @@ local function build(panel, f)
 
 	gridView = CreateFrame("Frame", nil, panel)
 	gridView:SetAllPoints(panel)
+	insetRef = f.Inset
 	strip = buildStrip(gridView, f.Inset)
 	grid = buildGrid(gridView)
 	legend = buildLegend(gridView, f.Inset)
 	UI.news = { list = list, kindBtn = kindBtn, counts = counts, empty = empty, grid = grid, modeBtns = chips.buttons,
 		strip = strip, legend = legend, feedView = feedView, gridView = gridView, pitch = pitch,
+		place = function(n, cols) placeGrid(insetRef, n, cols) end, fillCell = fillCell, latestSub = latestSub,
 		layout = { insetH = INSET_H, rowsY = ROWS_Y, legendH = LEGEND_H, rows = GRID_ROWS } }
 end
 

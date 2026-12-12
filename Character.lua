@@ -183,18 +183,6 @@ local function label(parent, text)
 	return t
 end
 
--- A section head of the right column: the small grey label and a gold hairline to the edge.
-local function head(parent, f, text, x, y)
-	local t = label(parent, text)
-	t:SetPoint("TOPLEFT", f, "TOPLEFT", x, y)
-	t.rule = parent:CreateTexture(nil, "ARTWORK")
-	t.rule:SetColorTexture(1, 0.82, 0, 0.25)
-	t.rule:SetHeight(1)
-	t.rule:SetPoint("LEFT", t, "RIGHT", 6, 0)
-	t.rule:SetPoint("RIGHT", f, "RIGHT", -16, 0)
-	return t
-end
-
 local function gearButton(parent, w)
 	local b = CreateFrame("Button", nil, parent)
 	b:SetSize(w, 30)
@@ -293,10 +281,9 @@ local function build(panel, f)
 
 	-- Right column: talents, professions, data age.
 	local x = 432
-	page.talentHead = head(page, f, L.TALENTS, x, top)
+	page.talentHead = UI.SectionHead(page, f, L.TALENTS, x, top, 774 - 80 - 6)   -- stops before the summary
 	page.talentSum = UI.Text(page, "GameFontHighlightSmall", "RIGHT", 80)
 	page.talentSum:SetPoint("TOPRIGHT", f, "TOPRIGHT", -16, top)
-	page.talentHead.rule:SetPoint("RIGHT", page.talentSum, "LEFT", -6, 0)   -- the rule stops before the summary
 	page.trees = {}
 	for i = 1, 3 do
 		local y = top - 16 - (i - 1) * 24
@@ -309,7 +296,7 @@ local function build(panel, f)
 		page.trees[i] = { name = n, points = p, bar = b }
 	end
 	local py = top - 16 - 3 * 24 - 10
-	page.profHead = head(page, f, L.PROFESSIONS, x, py)
+	page.profHead = UI.SectionHead(page, f, L.PROFESSIONS, x, py, 774)
 	page.profs = {}
 	for i = 1, 6 do
 		local y = py - 16 - (i - 1) * 24
@@ -326,7 +313,7 @@ local function build(panel, f)
 		page.profs[i] = { icon = ic, name = n, rank = r, value = v, bar = b }
 	end
 	local dy = py - 16 - 6 * 24 - 8
-	page.dataHead = head(page, f, L.DATA_HEAD, x, dy)
+	page.dataHead = UI.SectionHead(page, f, L.DATA_HEAD, x, dy, 774)
 	page.data = {}
 	for i = 1, 3 do
 		local t = UI.Text(page, "GameFontHighlightSmall", "LEFT", 774 - x - 16)
