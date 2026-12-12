@@ -1,5 +1,6 @@
 -- Members tab: the guild roster with what each one shared (spec, item level, professions, data
--- freshness, last seen), filters, sortable columns and whisper on click.
+-- freshness, last seen), filters and sortable columns. Click opens the character page
+-- (Character.lua), right click whispers.
 local _, ns = ...
 local L = ns.L
 local UI, Roster = ns.UI, ns.Roster
@@ -50,7 +51,8 @@ local function refresh(_, f)
 	for mode, b in pairs(modeBtns) do
 		if mode == filter.mode then b:LockHighlight() else b:UnlockHighlight() end
 	end
-	f.footer:SetText(L.CLICK_WHISPER)
+	f.footer:SetText(L.CLICK_ROW)
+	ns.Character.Refresh()
 end
 
 local function changed()
@@ -82,33 +84,35 @@ local function rowTip(row)
 	local d = row.item
 	if not d then return end
 	local now = ns.Now()
+	local g = ns.GuildDB()
+	local data = ns.Character.Data(g, d.key)
 	GameTooltip:SetOwner(row, "ANCHOR_RIGHT")
-	GameTooltip:SetText(UI.Colored(d.display or d.key, d.class))
-	GameTooltip:AddLine(("%s %s  -  %s"):format(tostring(d.level or "?"), d.className or "", d.rank or ""), 1, 1, 1)
-	if d.zone and d.zone ~= "" then GameTooltip:AddLine(L.ZONE_LINE:format(d.zone), 0.8, 0.8, 0.8) end
+	GameTooltip:AddDoubleLine(UI.Colored(d.display or d.key, d.class), d.ilvl and L.ILVL_N:format(("%.1f"):format(d.ilvl)) or "", 1, 1, 1, 1, 1, 1)
+	GameTooltip:AddLine(ns.Character.Summary(d, data), 1, 1, 1)
+	GameTooltip:AddLine(d.main and L.ALT_OF:format(d.mainName or "?") or (d.rank or ""), 0.6, 0.6, 0.6)
+	if d.online and d.zone and d.zone ~= "" then GameTooltip:AddLine(L.ZONE_NOW:format(d.zone), 0.25, 1, 0.25) end
 	if d.note and d.note ~= "" then GameTooltip:AddLine(L.NOTE_LINE:format(d.note), 0.8, 0.8, 0.8) end
 	if not d.hasAddon then
 		GameTooltip:AddLine(L.DATA_NO_ADDON, 0.6, 0.6, 0.6)
 	else
-		for _, p in ipairs(d.profs) do
-			GameTooltip:AddDoubleLine(p.n, ("%s/%s"):format(tostring(p.r or "?"), tostring(p.m or "?")), 1, 0.82, 0, 1, 1, 1)
+		GameTooltip:AddLine(" ")
+		GameTooltip:AddLine(L.DATA_HEAD:upper(), 0.6, 0.6, 0.6)
+		local function age(label, text, at)
+			GameTooltip:AddDoubleLine(text and (label .. ": " .. text) or label, type(at) == "number" and UI.Ago(now - at) or L.DATA_NONE, 0.9, 0.9, 0.9, 0.7, 0.7, 0.7)
 		end
-		local function age(label, at)
-			GameTooltip:AddDoubleLine(label, type(at) == "number" and UI.Ago(now - at) or L.DATA_NONE, 0.8, 0.8, 0.8, 1, 1, 1)
-		end
-		age(L.DATA_PROFILE, d.fresh.p)
-		age(L.DATA_INVENTORY, d.fresh.i)
-		age(L.DATA_BANK, d.fresh.k)
-		age(L.DATA_RECIPES, d.fresh.r)
+		for _, l in ipairs(ns.Character.DataLines(g, d)) do age(l[1], l[2], l[3]) end
+		age(L.DATA_INVENTORY, nil, d.fresh.i)
+		age(L.DATA_BANK, nil, d.fresh.k)
+		age(L.DATA_RECIPES, nil, d.fresh.r)
 		if d.version then GameTooltip:AddLine(L.VERSION_LINE:format(d.version), 0.6, 0.6, 0.6) end
 	end
-	GameTooltip:AddLine(L.CLICK_WHISPER, 0.4, 0.8, 1)
+	GameTooltip:AddLine(L.CLICK_ROW, 0.4, 0.8, 1)
 	GameTooltip:Show()
 end
 
 local function buildRow(parent)
 	local row = CreateFrame("Button", nil, parent)
-	row:RegisterForClicks("LeftButtonUp")
+	row:RegisterForClicks("LeftButtonUp", "RightButtonUp")
 	row:SetHighlightTexture("Interface\\QuestFrame\\UI-QuestTitleHighlight", "ADD")
 	local x = 6
 	local cells = {}
@@ -141,7 +145,12 @@ local function buildRow(parent)
 	row.cells = cells
 	row:SetScript("OnEnter", rowTip)
 	row:SetScript("OnLeave", function() GameTooltip:Hide() end)
-	row:SetScript("OnClick", function(self) if self.item then UI.Whisper(self.item.whisper) end end)
+	row:SetScript("OnClick", function(self, button)
+		if not self.item then return end
+		if button == "RightButton" then UI.Whisper(self.item.whisper); return end
+		GameTooltip:Hide()
+		ns.Character.Open(self.item.key, function() return list.data end)
+	end)
 	return row
 end
 
@@ -172,6 +181,11 @@ local function fillRow(row, d)
 end
 
 local function build(panel, f)
+	-- Everything of the list lives in one view, so the character page can take its place.
+	local view = CreateFrame("Frame", nil, panel)
+	view:SetAllPoints(panel)
+	ns.Character.Build(panel, f, view)
+	panel = view
 	search = UI.SearchBox(panel, "CachetedadRosterSearch", 180, function(text)
 		if text ~= filter.text then filter.text = text; changed() end
 	end)
@@ -229,7 +243,7 @@ local function build(panel, f)
 	list = UI.List(panel, "CachetedadRosterList", n, buildRow, fillRow)
 	list.frame:SetPoint("TOPLEFT", f.Inset, "TOPLEFT", 4, -24)
 	list.frame:SetPoint("BOTTOMRIGHT", f.Inset, "BOTTOMRIGHT", -4, 4)
-	UI.roster = { search = search, classBtn = classBtn, specBtn = specBtn, profBtn = profBtn, modeBtns = modeBtns, list = list, filter = filter }
+	UI.roster = { view = panel, search = search, classBtn = classBtn, specBtn = specBtn, profBtn = profBtn, modeBtns = modeBtns, list = list, filter = filter }
 end
 
 UI.AddPanel("roster", L.TAB_ROSTER, build, refresh)

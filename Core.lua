@@ -278,6 +278,13 @@ ns.commands.probe = function(rest)
 		"C_ClassTalents.GetActiveConfigID", "GetTalentTabInfo", "GetAverageItemLevel", "C_Container.GetContainerItemInfo",
 		"TooltipDataProcessor.AddTooltipPostCall", "MenuUtil.CreateContextMenu", "AddonCompartmentFrame",
 		"FauxScrollFrame_Update", "PanelTemplates_SetNumTabs",
+		-- 0.3.0 character page
+		"GetInventoryItemLink", "C_Item.GetDetailedItemLevelInfo", "GetDetailedItemLevelInfo", "C_Item.GetItemInfo", "UnitRace",
+		"C_CreatureInfo.GetRaceInfo", "GetHitModifier", "GetSpellHitModifier", "GetCritChance", "GetSpellCritChance",
+		"GetRangedCritChance", "UnitAttackPower", "UnitRangedAttackPower", "GetSpellBonusDamage", "GetCombatRatingBonus",
+		-- professions of members without the addon (slice 2): does the client offer any?
+		"GetNumGuildTradeSkill", "GetGuildTradeSkillInfo", "QueryGuildMembersForRecipe", "GetGuildMemberRecipes",
+		"C_GuildInfo.QueryGuildMembersForRecipe", "C_GuildInfo.GetGuildRosterInfo",
 	}
 	local out = {}
 	for _, p in ipairs(list) do out[#out + 1] = (has(p) and "|cff55dd55" or "|cffdd5555") .. p .. "|r" end
@@ -285,6 +292,13 @@ ns.commands.probe = function(rest)
 	ns.Print(table.concat(out, "  "))
 	local enabled = ns.Call(C_TradeSkillUI and C_TradeSkillUI.IsGuildTradeSkillsEnabled)
 	ns.Print("IsGuildTradeSkillsEnabled=" .. tostring(enabled))
+	-- how many values the roster gives per member (11 known; more may carry professions)
+	local n = select("#", ns.Call(_G.GetGuildRosterInfo, 1))
+	ns.Print(("GetGuildRosterInfo returns=%d  GetNumGuildTradeSkill=%s"):format(n, tostring(ns.Call(_G.GetNumGuildTradeSkill))))
+	local _, _, race = ns.Call(_G.UnitRace, "player")
+	local hit, crit, sp = ns.Call(_G.GetHitModifier), ns.Call(_G.GetCritChance), ns.Call(_G.GetSpellBonusDamage, 6)
+	ns.Print(("race=%s hit=%s crit=%s spell6=%s talents=%d gear=%d"):format(tostring(race), tostring(hit), tostring(crit), tostring(sp),
+		ns.Collect and #ns.Collect.Talents() or -1, ns.Collect and #ns.Collect.Gear() / 5 or -1))
 end
 
 ---------------------------------------------------------------------------

@@ -8,10 +8,10 @@ ns.Collect = Collect
 -- Profile: class, level, spec, average item level, professions with skill, main
 ---------------------------------------------------------------------------
 
--- Forever talents are C_Traits trees with one display group per talent tree: the spec is the
--- group with the most points. Older clients: the talent tab with the most points.
-function Collect.Spec()
-	local T = C_Traits
+-- Talent trees in tree order, { { n = name, p = points }, ... }. Forever talents are C_Traits
+-- trees with one display group per talent tree; older clients have talent tabs.
+function Collect.Talents()
+	local T, out = C_Traits, {}
 	local cfg = ns.Call(C_ClassTalents and C_ClassTalents.GetActiveConfigID)
 	if not cfg and C_SpecializationInfo then
 		local active = ns.Call(C_SpecializationInfo.GetActiveSpecGroup) or 1
@@ -22,29 +22,40 @@ function Collect.Spec()
 		local tree = type(info) == "table" and type(info.treeIDs) == "table" and info.treeIDs[1]
 		local groups = tree and ns.Call(T.GetGroupDisplayInfoByTreeID, tree)
 		if type(groups) == "table" and #groups > 0 then
-			local ids, names = {}, {}
-			for i, gr in ipairs(groups) do ids[i] = gr.groupID; names[gr.groupID] = gr.displayName end
+			local ids = {}
+			for i, gr in ipairs(groups) do ids[i] = gr.groupID end
+			local spent = {}
 			local cur = ns.Call(T.GetGroupCurrencyInfo, cfg, ids)
-			local best, most, tie = nil, 0, false
 			for _, c in ipairs(type(cur) == "table" and cur or {}) do
 				local first = type(c.currencyInfos) == "table" and c.currencyInfos[1]
-				local spent = first and ns.Clean(first.spent)
-				if type(spent) == "number" then
-					if spent > most then best, most, tie = names[c.traitNodeGroupID], spent, false
-					elseif spent == most and spent > 0 then tie = true end
-				end
+				local v = first and ns.Clean(first.spent)
+				if type(v) == "number" then spent[c.traitNodeGroupID] = v end
 			end
-			if best and not tie then return best end
+			for _, gr in ipairs(groups) do
+				local name = ns.Clean(gr.displayName)
+				if type(name) == "string" and name ~= "" then out[#out + 1] = { n = name, p = spent[gr.groupID] or 0 } end
+			end
+			if #out > 0 then return out end
 		end
 	end
-	local best, most = nil, 0
 	for i = 1, ns.Call(_G.GetNumTalentTabs) or 0 do
 		local a, b, c, _, e = ns.Call(_G.GetTalentTabInfo, i)
 		local name, spent = a, c                     -- name, icon, spent
 		if type(a) == "number" then name, spent = b, e end   -- id, name, description, icon, spent
-		if type(spent) == "number" and spent > most then best, most = name, spent end
+		name, spent = ns.Clean(name), ns.Clean(spent)
+		if type(name) == "string" and name ~= "" then out[#out + 1] = { n = name, p = type(spent) == "number" and spent or 0 } end
 	end
-	return best
+	return out
+end
+
+-- The spec is the tree with the most points; none on a tie or with no points spent.
+function Collect.Spec(trees)
+	local best, most, tie = nil, 0, false
+	for _, t in ipairs(trees or Collect.Talents()) do
+		if t.p > most then best, most, tie = t.n, t.p, false
+		elseif t.p == most and t.p > 0 then tie = true end
+	end
+	return not tie and best or nil
 end
 
 function Collect.ItemLevel()
@@ -64,35 +75,115 @@ function Collect.ItemLevel()
 	return math.floor(sum / n * 10 + 0.5) / 10
 end
 
--- { { n = name, ic = icon, r = rank, m = max, s = 1 for secondary }, ... }
+-- { { n = name, ic = icon, r = rank, m = max, s = 1 for secondary, id = skill line }, ... }
 function Collect.Professions()
 	local out = {}
 	local list = { ns.Call(_G.GetProfessions) }
 	for slot = 1, 6 do
 		local index = list[slot]
 		if index then
-			local name, icon, rank, maxRank = ns.Call(_G.GetProfessionInfo, index)
-			name, rank = ns.Clean(name), ns.Clean(rank)
+			local name, icon, rank, maxRank, _, _, line = ns.Call(_G.GetProfessionInfo, index)
+			name, rank, line = ns.Clean(name), ns.Clean(rank), ns.Clean(line)
 			if type(name) == "string" and type(rank) == "number" then
-				out[#out + 1] = { n = name, ic = ns.Clean(icon), r = rank, m = ns.Clean(maxRank), s = slot > 2 and 1 or nil }
+				-- id: the skill line, the same number in every client language (0.3.0)
+				out[#out + 1] = { n = name, ic = ns.Clean(icon), r = rank, m = ns.Clean(maxRank), s = slot > 2 and 1 or nil,
+					id = type(line) == "number" and line or nil }
 			end
 		end
 	end
 	return out
 end
 
+-- Worn gear from our own item links, flat: { slot, itemID, item level (0 = unknown), enchant id,
+-- random suffix id, ... }, and whether some item level could not be read yet.
+function Collect.Gear()
+	local out, partial = {}, nil
+	for slot = 1, 19 do
+		local link = ns.Clean(ns.Call(_G.GetInventoryItemLink, "player", slot))
+		local str = type(link) == "string" and (link:match("|Hitem:([^|]*)") or link:match("^item:([^|]*)"))
+		if str then
+			local f = {}
+			for v in (str .. ":"):gmatch("([^:]*):") do f[#f + 1] = tonumber(v) or 0 end
+			if (f[1] or 0) > 0 then
+				local lvl = ns.Clean(ns.Call(C_Item and C_Item.GetDetailedItemLevelInfo or _G.GetDetailedItemLevelInfo, link))
+				if type(lvl) ~= "number" then lvl, partial = 0, 1 end
+				out[#out + 1] = slot; out[#out + 1] = f[1]; out[#out + 1] = math.floor(lvl + 0.5)
+				out[#out + 1] = f[2] or 0; out[#out + 1] = f[7] or 0
+			end
+		end
+	end
+	return out, partial
+end
+
+local function num(v) v = ns.Clean(v); return type(v) == "number" and v or nil end
+local function pct(v) v = num(v); return v and math.floor(v * 10 + 0.5) / 10 or nil end
+
+-- The highest value of fn(school) over the magic schools (2..7).
+local function bestSchool(fn)
+	local most
+	for school = 2, 7 do
+		local v = num(ns.Call(fn, school))
+		if v and (not most or v > most) then most = v end
+	end
+	return most
+end
+
+local function power(fn)
+	local base, pos, neg = ns.Call(fn, "player")
+	base = num(base)
+	if not base then return nil end
+	return math.floor(base + (num(pos) or 0) + (num(neg) or 0) + 0.5)
+end
+
+-- Hit, crit and attack / spell power as the character sheet reads them (buffs included); any the
+-- client lacks stays nil. Read only on gear, talent and level changes, so a buff never bumps the rev.
+function Collect.Stats()
+	local sp = bestSchool(_G.GetSpellBonusDamage)
+	return {
+		h = pct(ns.Call(_G.GetHitModifier)), sh = pct(ns.Call(_G.GetSpellHitModifier)),
+		c = pct(ns.Call(_G.GetCritChance)), sc = pct(bestSchool(_G.GetSpellCritChance)), rc = pct(ns.Call(_G.GetRangedCritChance)),
+		ap = power(_G.UnitAttackPower), rap = power(_G.UnitRangedAttackPower), sp = sp and math.floor(sp + 0.5) or nil,
+	}
+end
+
+local statsDue = true
+
+-- Profile record format: d.v = 2 (0.3.0) adds ra (race id), tl (talent trees), g / gp (gear,
+-- partial), st (stats), pf[].id and ga / ta / pa (when gear, talents and professions last
+-- changed). 0.2.x clients read only n, c, l, s, il, pf, mn and relay the rest untouched.
+local PROFILE_VERSION = 2
+
 function Collect.Profile()
 	local me = ns.me
 	local main = ns.db and ns.db.main[ns.guildKey]
-	return {
+	local g = ns.GuildDB()
+	local old = g and g.recs.p[me.key]
+	local prev = old and type(old.d) == "table" and old.d or {}
+	local trees = Collect.Talents()
+	local gear, partial = Collect.Gear()
+	local _, _, race = ns.Call(_G.UnitRace, "player")
+	local st = prev.st
+	if statsDue or type(st) ~= "table" then st, statsDue = Collect.Stats(), false end
+	local d = {
+		v = PROFILE_VERSION,
 		n = me.display,
 		c = me.class,
 		l = ns.Clean(ns.Call(_G.UnitLevel, "player")),
-		s = Collect.Spec(),
+		s = Collect.Spec(trees),
 		il = Collect.ItemLevel(),
 		pf = Collect.Professions(),
 		mn = (main and main ~= me.key) and main or nil,
+		ra = num(race), tl = trees, g = gear, gp = partial, st = st,
 	}
+	-- A section keeps its time until its content changes, so the record only moves when data does.
+	local H, now = ns.Sync.Hash, ns.Now()
+	local function stamp(field, ...)
+		local same = prev[field] ~= nil
+		for _, k in ipairs({ ... }) do if H(prev[k] or 0) ~= H(d[k] or 0) then same = false end end
+		return same and prev[field] or now
+	end
+	d.ga, d.ta, d.pa = stamp("ga", "g", "gp", "st"), stamp("ta", "tl"), stamp("pa", "pf")
+	return d
 end
 
 function Collect.PublishProfile()
@@ -103,7 +194,10 @@ local function profileSoon() ns.Idle("profile", 5, Collect.PublishProfile) end
 ns.On("HMD_READY", function() ns.Idle("profile", 3, Collect.PublishProfile) end)
 for _, ev in ipairs({ "PLAYER_LEVEL_UP", "SKILL_LINES_CHANGED", "PLAYER_EQUIPMENT_CHANGED",
 	"TRAIT_CONFIG_UPDATED", "CHARACTER_POINTS_CHANGED", "PLAYER_TALENT_UPDATE" }) do
-	ns.On(ev, function() if ns.ready then profileSoon() end end)
+	ns.On(ev, function()
+		if ev ~= "SKILL_LINES_CHANGED" then statsDue = true end   -- weapon skill-ups do not move stats
+		if ns.ready then profileSoon() end
+	end)
 end
 
 -- /kht main [name]: the main of this account in this guild; the others show as its alts.

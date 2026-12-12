@@ -173,8 +173,32 @@ local function schedule(g, coll, key)
 	end)
 end
 
+-- The owner listed its own record at the rev we hold: our copy is current as of now. Local only
+-- (g.conf[key][coll] = time), shown as the data age; a record's `at` moves only when it changes.
+local function confirm(g, coll, key, rev)
+	local mine = g.recs[coll] and g.recs[coll][key]
+	if not (mine and rev == mine.rev) then return end
+	g.conf = g.conf or {}
+	g.conf[key] = g.conf[key] or {}
+	g.conf[key][coll] = ns.Now()
+end
+
+-- When our copy of key's coll record was last known to be current: own records now, else the
+-- later of its change time and the last confirmation by its owner.
+function Sync.AsOf(g, coll, key)
+	local rec = g and g.recs[coll] and g.recs[coll][key]
+	if not rec then return nil end
+	if ns.me and key == ns.me.key then return ns.Now() end
+	local c = g.conf and g.conf[key] and g.conf[key][coll]
+	return math.max(rec.at, type(c) == "number" and c or 0)
+end
+
 local function onHello(g, sender, msg)
 	ns.Fire("HMD_HELLO", sender, msg)
+	for _, coll in ipairs(Sync.COLLS) do
+		local theirs = type(msg.d) == "table" and type(msg.d[coll]) == "table" and msg.d[coll] or {}
+		confirm(g, coll, sender, theirs[sender])
+	end
 	for _, it in ipairs(Sync.ToSend(g.recs, msg.d)) do schedule(g, it[1], it[2]) end
 end
 
@@ -200,6 +224,7 @@ local function onRecord(g, sender, msg)
 	elseif st == "stored" then
 		ns.Fire("HMD_RECORD", coll, key)
 	end
+	if sender == key and st ~= "invalid" then confirm(g, coll, key, msg.rev) end
 end
 
 ns.On("HMD_PART", function(sender, raw, text)
