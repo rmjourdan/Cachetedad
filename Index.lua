@@ -170,6 +170,7 @@ function Index.TakeDirty()
 	return d
 end
 function Index.Crafters(itemID) return crafts[itemID] end
+function Index.SpellCrafters(spell) return spells[spell] end
 
 ---------------------------------------------------------------------------
 -- Tooltip lines, cached per item until the next index change

@@ -46,6 +46,7 @@ Open the window with `/kht`. To share your recipes, open each profession window 
 |---|---|
 | `/kht` | Abre o cierra la ventana / Opens or closes the window |
 | `/kht buscar [texto o enlace]` | Sin texto: todo lo compartido, agrupado por profesión (con subgrupos por pieza o tipo) y clase de objeto. Con texto: quién lo tiene o fabrica / No text: everything shared, grouped by profession (split by piece or kind) and item class. With text: who has or crafts it |
+| `/kht faltan` | Recetas que te faltan, de dónde salen y quién de la hermandad ayuda; con Polestar, "Ir" te lleva / Recipes you are missing, where they come from and who in the guild can help; with Polestar, "Go" takes you there |
 | `/kht main [nombre]` | Marca tu main; tus otros personajes se ven como alts / Sets your main; your other characters show as alts |
 | `/kht sync` | Pide ya los datos que te falten / Asks the guild for missing data now |
 | `/kht versiones` | Versión de cada miembro / Each member's version |

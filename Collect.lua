@@ -301,6 +301,7 @@ local function skillLines()
 	end
 	return out
 end
+Collect.SkillLines = skillLines
 
 -- Scan attempts persist per character: scans[charKey][profession or ""] = { at, n, api, result }.
 -- An unsuccessful attempt never overwrites an earlier successful one.
@@ -339,6 +340,8 @@ function Collect.ReadTradeSkill()
 		if not validName(name) then name = mName end
 	end
 	if not validName(name) then return scanned(api, "noname", nil, x) end
+	-- the recipes this character still lacks, when the client lists them (Missing.lua)
+	if modern and ns.Missing then ns.Missing.Capture(name) end
 	if not x or #x == 0 then return scanned(api, "empty", name, x) end
 	return scanned(api, "ok", name, x, c, cn)
 end
