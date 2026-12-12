@@ -211,7 +211,8 @@ function Collect.PublishInventory(withBank)
 	ns.Sync.Publish("i", data)
 end
 
-local function inventorySoon() ns.Idle("inventory", 30, function() Collect.PublishInventory(bankOpen) end) end
+-- Bags change constantly while playing: publish at most every two minutes.
+local function inventorySoon() ns.Idle("inventory", 120, function() Collect.PublishInventory(bankOpen) end) end
 ns.On("HMD_READY", function() ns.Idle("inventory", 6, function() Collect.PublishInventory(false) end) end)
 ns.On("BAG_UPDATE_DELAYED", function() if ns.ready then inventorySoon() end end)
 ns.On("PLAYER_EQUIPMENT_CHANGED", function() if ns.ready then inventorySoon() end end)
