@@ -1,0 +1,230 @@
+-- Index: who has each item (bags, bank, worn) and who crafts it, updated per character when its
+-- record arrives (no full rebuilds), so tooltip lookups are one table read. Search by item,
+-- recipe or name. Pure except the name lookups injected by the panel.
+local _, ns = ...
+local L = ns.L
+local Index = {}
+ns.Index = Index
+
+local has = {}       -- itemID -> { [key] = { b, k, e } }
+local crafts = {}    -- itemID -> { [key] = recipeID }
+local spells = {}    -- recipeID -> { [key] = true }   (every recipe, enchants included)
+local spellItem = {} -- recipeID -> crafted itemID (0 for enchants)
+local contrib = {}   -- key -> { i = { itemIDs }, r = { recipeIDs } } to undo a character's entries
+local tipCache = {}  -- itemID -> { have, craft } | false
+
+function Index.Clear()
+	has, crafts, spells, spellItem, contrib, tipCache = {}, {}, {}, {}, {}, {}
+end
+
+local function remove(key, coll)
+	local c = contrib[key]
+	if not (c and c[coll]) then return end
+	if coll == "i" then
+		for _, id in ipairs(c.i) do
+			local t = has[id]
+			if t then t[key] = nil; if next(t) == nil then has[id] = nil end end
+		end
+	else
+		for _, rid in ipairs(c.r) do
+			local s = spells[rid]
+			if s then s[key] = nil; if next(s) == nil then spells[rid] = nil end end
+			local item = spellItem[rid]
+			local t = item and crafts[item]
+			if t then t[key] = nil; if next(t) == nil then crafts[item] = nil end end
+		end
+	end
+	c[coll] = nil
+end
+
+local function addFlat(key, list, field, ids)
+	if type(list) ~= "table" then return end
+	for i = 1, #list - 1, 2 do
+		local id, n = list[i], list[i + 1]
+		if type(id) == "number" and type(n) == "number" then
+			local t = has[id]
+			if not t then t = {}; has[id] = t end
+			local e = t[key]
+			if not e then e = { b = 0, k = 0, e = 0 }; t[key] = e; ids[#ids + 1] = id end
+			e[field] = e[field] + n
+		end
+	end
+end
+
+-- Replaces a character's entries for coll ("i" or "r") with those of rec (nil removes them).
+function Index.Update(coll, key, rec)
+	if coll ~= "i" and coll ~= "r" then return end
+	remove(key, coll)
+	tipCache = {}
+	local d = rec and type(rec.d) == "table" and rec.d
+	if not d then return end
+	contrib[key] = contrib[key] or {}
+	if coll == "i" then
+		local ids = {}
+		addFlat(key, d.b, "b", ids)
+		addFlat(key, d.k, "k", ids)
+		addFlat(key, d.e, "e", ids)
+		contrib[key].i = ids
+	else
+		local rids = {}
+		for _, p in ipairs(type(d.pr) == "table" and d.pr or {}) do
+			local x = type(p) == "table" and type(p.x) == "table" and p.x or {}
+			for i = 1, #x - 1, 2 do
+				local rid, item = x[i], x[i + 1]
+				if type(rid) == "number" then
+					spells[rid] = spells[rid] or {}
+					if not spells[rid][key] then rids[#rids + 1] = rid end
+					spells[rid][key] = true
+					if type(item) == "number" and item > 0 then
+						spellItem[rid] = item
+						crafts[item] = crafts[item] or {}
+						crafts[item][key] = rid
+					end
+				end
+			end
+		end
+		contrib[key].r = rids
+	end
+end
+
+function Index.Rebuild(recs)
+	Index.Clear()
+	for key, rec in pairs(recs.i) do Index.Update("i", key, rec) end
+	for key, rec in pairs(recs.r) do Index.Update("r", key, rec) end
+end
+
+-- Set of character keys holding an item (roster item filter).
+function Index.Holders(itemID)
+	local out = {}
+	for key in pairs(has[itemID] or {}) do out[key] = true end
+	return out
+end
+
+function Index.Has(itemID) return has[itemID] end
+function Index.Crafters(itemID) return crafts[itemID] end
+
+---------------------------------------------------------------------------
+-- Tooltip lines, cached per item until the next index change
+---------------------------------------------------------------------------
+local MAX_NAMES = 4
+
+-- people: array of { name, online, n }; online first, then most, then name.
+local function joinNames(people, withCount)
+	table.sort(people, function(a, b)
+		if a.online ~= b.online then return a.online end
+		if (a.n or 0) ~= (b.n or 0) then return (a.n or 0) > (b.n or 0) end
+		return a.name < b.name
+	end)
+	local parts = {}
+	for i = 1, math.min(#people, MAX_NAMES) do
+		local p = people[i]
+		parts[i] = (withCount and p.n > 1) and ("%s (%d)"):format(p.name, p.n) or p.name
+	end
+	local s = table.concat(parts, ", ")
+	if #people > MAX_NAMES then s = s .. " " .. ("(+%d)"):format(#people - MAX_NAMES) end
+	return s
+end
+
+-- nameOf(key) -> short name; online(key) -> bool; skip = our own key.
+function Index.TooltipLines(itemID, nameOf, online, skip)
+	local cached = tipCache[itemID]
+	if cached ~= nil then return cached end
+	local have, craft
+	local t = has[itemID]
+	if t then
+		local people = {}
+		for key, e in pairs(t) do
+			if key ~= skip then people[#people + 1] = { name = nameOf(key), online = online(key), n = e.b + e.k + e.e } end
+		end
+		if #people > 0 then have = L.TIP_HAVE:format(joinNames(people, true)) end
+	end
+	local c = crafts[itemID]
+	if c then
+		local people = {}
+		for key in pairs(c) do
+			if key ~= skip then people[#people + 1] = { name = nameOf(key), online = online(key), n = 0 } end
+		end
+		if #people > 0 then craft = L.TIP_CRAFT:format(joinNames(people, false)) end
+	end
+	cached = (have or craft) and { have = have, craft = craft } or false
+	tipCache[itemID] = cached
+	return cached
+end
+
+---------------------------------------------------------------------------
+-- Search
+---------------------------------------------------------------------------
+-- "|Hitem:123|h" -> { item = 123 }; "|Henchant:456|h" / "|Hspell:456" -> { spell = 456 }; else text.
+function Index.ParseQuery(text)
+	if type(text) ~= "string" then return nil end
+	local item = text:match("|Hitem:(%d+)") or text:match("^item:(%d+)")
+	if item then return { item = tonumber(item) } end
+	local spell = text:match("|Henchant:(%d+)") or text:match("|Hspell:(%d+)")
+	if spell then return { spell = tonumber(spell) } end
+	local t = text:gsub("^%s+", ""):gsub("%s+$", ""):lower()
+	if #t < 2 then return nil end
+	return { text = t }
+end
+
+local MAX_RESULTS = 200
+
+-- names: { item = fn(id) -> name|nil, spell = fn(id) -> name|nil }; online(key) -> bool.
+-- Returns results { kind = "has"|"bank"|"worn"|"craft", key, item, spell, count, online } and the
+-- number of ids whose name was not loaded yet.
+function Index.Search(q, names, online)
+	local out, missing = {}, 0
+	local function addItem(id)
+		for key, e in pairs(has[id] or {}) do
+			if e.b > 0 then out[#out + 1] = { kind = "has", key = key, item = id, count = e.b } end
+			if e.k > 0 then out[#out + 1] = { kind = "bank", key = key, item = id, count = e.k } end
+			if e.e > 0 then out[#out + 1] = { kind = "worn", key = key, item = id, count = e.e } end
+		end
+		for key, rid in pairs(crafts[id] or {}) do out[#out + 1] = { kind = "craft", key = key, item = id, spell = rid, count = 0 } end
+	end
+	local function addSpell(rid)
+		local item = spellItem[rid]
+		if item and item > 0 then return addItem(item) end
+		for key in pairs(spells[rid] or {}) do out[#out + 1] = { kind = "craft", key = key, spell = rid, count = 0 } end
+	end
+	if not q then return out, 0 end
+	if q.item then addItem(q.item)
+	elseif q.spell then addSpell(q.spell)
+	elseif q.text then
+		local seen = {}
+		local function match(name) return type(name) == "string" and name:lower():find(q.text, 1, true) ~= nil end
+		for id in pairs(has) do
+			local name = names.item(id)
+			if name == nil then missing = missing + 1 elseif match(name) then seen[id] = true; addItem(id) end
+		end
+		for id in pairs(crafts) do
+			if not seen[id] then
+				local name = names.item(id)
+				if name == nil then missing = missing + 1 elseif match(name) then seen[id] = true; addItem(id) end
+			end
+		end
+		for rid in pairs(spells) do
+			if (spellItem[rid] or 0) == 0 and match(names.spell(rid)) then addSpell(rid) end
+		end
+	end
+	for _, r in ipairs(out) do r.online = online(r.key) and true or false end
+	local order = { has = 1, worn = 2, bank = 3, craft = 4 }
+	table.sort(out, function(a, b)
+		if a.online ~= b.online then return a.online end
+		if (a.item or 0) ~= (b.item or 0) then return (a.item or 0) < (b.item or 0) end
+		if a.kind ~= b.kind then return order[a.kind] < order[b.kind] end
+		if a.count ~= b.count then return a.count > b.count end
+		return a.key < b.key
+	end)
+	while #out > MAX_RESULTS do out[#out] = nil end
+	return out, missing
+end
+
+-- Keep the index in step with the records.
+ns.On("HMD_READY", function()
+	local g = ns.GuildDB()
+	if g then Index.Rebuild(g.recs) end
+end)
+ns.On("HMD_RECORD", function(coll, key)
+	local g = ns.GuildDB()
+	if g then Index.Update(coll, key, g.recs[coll][key]) end
+end)

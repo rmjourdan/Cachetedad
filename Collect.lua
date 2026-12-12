@@ -123,3 +123,201 @@ ns.commands.main = function(rest)
 	ns.Print(L.MAIN_SET:format(ns.db.chars[key] and ns.db.chars[key].n or key))
 	Collect.PublishProfile()
 end
+
+---------------------------------------------------------------------------
+-- Inventory: bags, bank (when opened) and worn gear, as flat { itemID, count, ... } lists
+---------------------------------------------------------------------------
+local MAX_ITEMS = 400          -- ponytail: cap per list; raise if someone really hoards more kinds
+
+local function flatten(counts)
+	local ids = {}
+	for id in pairs(counts) do ids[#ids + 1] = id end
+	table.sort(ids)
+	local out = {}
+	for i = 1, math.min(#ids, MAX_ITEMS) do
+		out[#out + 1] = ids[i]
+		out[#out + 1] = counts[ids[i]]
+	end
+	return out
+end
+
+local function scanContainers(bags)
+	local C = C_Container
+	local numSlots = C and C.GetContainerNumSlots or _G.GetContainerNumSlots
+	local counts = {}
+	for _, bag in ipairs(bags) do
+		for slot = 1, ns.Call(numSlots, bag) or 0 do
+			local id, count
+			if C and C.GetContainerItemInfo then
+				local info = ns.Call(C.GetContainerItemInfo, bag, slot)
+				if type(info) == "table" then id, count = ns.Clean(info.itemID), ns.Clean(info.stackCount) end
+			else
+				local _, n, _, _, _, _, _, _, _, itemID = ns.Call(_G.GetContainerItemInfo, bag, slot)
+				id, count = ns.Clean(itemID), ns.Clean(n)
+			end
+			if type(id) == "number" then counts[id] = (counts[id] or 0) + (type(count) == "number" and count or 1) end
+		end
+	end
+	return counts
+end
+
+function Collect.BagIds()
+	local last = _G.NUM_TOTAL_EQUIPPED_BAG_SLOTS or _G.NUM_BAG_SLOTS or 4
+	local out = {}
+	for bag = 0, last do out[#out + 1] = bag end
+	return out
+end
+
+-- Character bank containers: the classic bank and its bags, or the newer character bank tabs.
+function Collect.BankIds()
+	local seen, out = {}, {}
+	local function add(v) if type(v) == "number" and not seen[v] then seen[v] = true; out[#out + 1] = v end end
+	local B = Enum and Enum.BagIndex
+	if type(B) == "table" then
+		for name, v in pairs(B) do
+			if type(name) == "string" and (name:find("^Bank") or name:find("^CharacterBankTab")) then add(v) end
+		end
+	end
+	if #out == 0 then
+		add(_G.BANK_CONTAINER or -1)
+		local first = (_G.NUM_TOTAL_EQUIPPED_BAG_SLOTS or _G.NUM_BAG_SLOTS or 4) + 1
+		for bag = first, first + (_G.NUM_BANKBAGSLOTS or 7) - 1 do add(bag) end
+	end
+	table.sort(out)
+	return out
+end
+
+function Collect.Worn()
+	local counts = {}
+	for slot = 1, 19 do
+		local id = ns.Clean(ns.Call(_G.GetInventoryItemID, "player", slot))
+		if type(id) == "number" then counts[id] = (counts[id] or 0) + 1 end
+	end
+	return flatten(counts)
+end
+
+local bankOpen = false
+
+function Collect.PublishInventory(withBank)
+	if not ns.ready then return end
+	local g = ns.GuildDB()
+	local old = g and g.recs.i[ns.me.key]
+	local d = old and type(old.d) == "table" and old.d or {}
+	local data = { b = flatten(scanContainers(Collect.BagIds())), e = Collect.Worn(), k = d.k, ka = d.ka }
+	if withBank then
+		data.k = flatten(scanContainers(Collect.BankIds()))
+		data.ka = ns.Now()
+	end
+	ns.Sync.Publish("i", data)
+end
+
+local function inventorySoon() ns.Idle("inventory", 30, function() Collect.PublishInventory(bankOpen) end) end
+ns.On("HMD_READY", function() ns.Idle("inventory", 6, function() Collect.PublishInventory(false) end) end)
+ns.On("BAG_UPDATE_DELAYED", function() if ns.ready then inventorySoon() end end)
+ns.On("PLAYER_EQUIPMENT_CHANGED", function() if ns.ready then inventorySoon() end end)
+ns.On("BANKFRAME_OPENED", function()
+	bankOpen = true
+	if ns.ready then ns.Idle("bank", 1, function() Collect.PublishInventory(true) end) end
+end)
+ns.On("PLAYERBANKSLOTS_CHANGED", function()
+	if ns.ready and bankOpen then ns.Idle("bank", 2, function() Collect.PublishInventory(true) end) end
+end)
+ns.On("BANKFRAME_CLOSED", function() bankOpen = false end)
+
+---------------------------------------------------------------------------
+-- Recipes: scanned while a profession window is open, kept per profession
+-- { pr = { { n = name, at = time, x = { recipeID, craftedItemID or 0, ... } } } }
+---------------------------------------------------------------------------
+local MAX_RECIPES = 600
+
+local function idFrom(link, kind)
+	return type(link) == "string" and tonumber(link:match(kind .. ":(%d+)")) or nil
+end
+
+-- Returns profession name and the flat recipe list of the open window, or nil.
+function Collect.ReadTradeSkill()
+	local T = C_TradeSkillUI
+	if T and (ns.Call(T.IsTradeSkillLinked) or ns.Call(T.IsTradeSkillGuild) or ns.Call(T.IsNPCCrafting)) then return nil end
+	local name, x = nil, {}
+	if T and T.GetAllRecipeIDs then
+		local base = ns.Call(T.GetBaseProfessionInfo)
+		name = type(base) == "table" and ns.Clean(base.professionName) or nil
+		for _, id in ipairs(ns.Call(T.GetAllRecipeIDs) or {}) do
+			local info = ns.Call(T.GetRecipeInfo, id)
+			if type(info) == "table" and info.learned and #x < MAX_RECIPES * 2 then
+				local sch = ns.Call(T.GetRecipeSchematic, id, false)
+				x[#x + 1] = id
+				x[#x + 1] = type(sch) == "table" and ns.Clean(sch.outputItemID) or 0
+			end
+		end
+	elseif _G.GetNumTradeSkills then
+		name = ns.Call(_G.GetTradeSkillLine)
+		for i = 1, ns.Call(_G.GetNumTradeSkills) or 0 do
+			local _, kind = ns.Call(_G.GetTradeSkillInfo, i)
+			local spell = idFrom(ns.Call(_G.GetTradeSkillRecipeLink, i), "enchant")
+			if kind ~= "header" and kind ~= "subheader" and spell and #x < MAX_RECIPES * 2 then
+				x[#x + 1] = spell
+				x[#x + 1] = idFrom(ns.Call(_G.GetTradeSkillItemLink, i), "item") or 0
+			end
+		end
+	end
+	if type(name) ~= "string" or #x == 0 then return nil end
+	return name, x
+end
+
+-- The classic craft window (Enchanting on old clients).
+function Collect.ReadCraft()
+	if not _G.GetNumCrafts then return nil end
+	local name = ns.Call(_G.GetCraftDisplaySkillLine)
+	local x = {}
+	for i = 1, ns.Call(_G.GetNumCrafts) or 0 do
+		local _, _, kind = ns.Call(_G.GetCraftInfo, i)
+		local spell = idFrom(ns.Call(_G.GetCraftItemLink, i), "enchant")
+		if kind ~= "header" and spell then x[#x + 1] = spell; x[#x + 1] = 0 end
+	end
+	if type(name) ~= "string" or #x == 0 then return nil end
+	return name, x
+end
+
+function Collect.PublishRecipes(name, x)
+	if not (ns.ready and name) then return end
+	local g = ns.GuildDB()
+	local old = g and g.recs.r[ns.me.key]
+	local known = {}
+	for _, p in ipairs(Collect.Professions()) do known[p.n] = true end
+	local pr = { { n = name, at = ns.Now(), x = x } }
+	for _, e in ipairs(old and type(old.d) == "table" and type(old.d.pr) == "table" and old.d.pr or {}) do
+		-- keep the other professions we still have (unlearned ones drop out)
+		if type(e) == "table" and e.n ~= name and (known[e.n] or next(known) == nil) then pr[#pr + 1] = e end
+	end
+	table.sort(pr, function(a, b) return a.n < b.n end)
+	-- Re-opening a window with the same recipes must not bump the rev: compare without scan times.
+	if old and type(old.d) == "table" and type(old.d.pr) == "table" and #old.d.pr == #pr then
+		local same = true
+		for i, e in ipairs(pr) do
+			if old.d.pr[i].n ~= e.n or ns.Sync.Hash(old.d.pr[i].x) ~= ns.Sync.Hash(e.x) then same = false end
+		end
+		if same then return end
+	end
+	ns.Sync.Publish("r", { pr = pr })
+end
+
+local function scanSoon(read)
+	ns.Idle("recipes", 2, function() Collect.PublishRecipes(read()) end)
+end
+for _, ev in ipairs({ "TRADE_SKILL_SHOW", "TRADE_SKILL_LIST_UPDATE", "NEW_RECIPE_LEARNED" }) do
+	ns.On(ev, function() if ns.ready then scanSoon(Collect.ReadTradeSkill) end end)
+end
+for _, ev in ipairs({ "CRAFT_SHOW", "CRAFT_UPDATE" }) do
+	ns.On(ev, function() if ns.ready then scanSoon(Collect.ReadCraft) end end)
+end
+
+-- Once per session: remind to open the profession windows when nothing was shared yet.
+ns.On("HMD_READY", function()
+	ns.After(30, function()
+		local g = ns.GuildDB()
+		local primary = false
+		for _, p in ipairs(Collect.Professions()) do if not p.s then primary = true end end
+		if primary and g and not g.recs.r[ns.me.key] then ns.Print(ns.L.OPEN_PROFESSION) end
+	end)
+end)

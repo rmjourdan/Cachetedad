@@ -14,5 +14,8 @@ Wire.lua
 Sync.lua
 Collect.lua
 Roster.lua
+Index.lua
 UI.lua
 RosterPanel.lua
+SearchPanel.lua
+Tooltip.lua
