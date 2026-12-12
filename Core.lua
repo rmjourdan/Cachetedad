@@ -119,6 +119,21 @@ function ns.Debounce(key, sec, fn)
 	end)
 end
 
+-- Debounced work that never runs in combat: if combat is on when it is due, it waits for
+-- PLAYER_REGEN_ENABLED.
+local afterCombat = {}
+function ns.Idle(key, sec, fn)
+	ns.Debounce(key, sec, function()
+		if ns.Call(_G.InCombatLockdown) then afterCombat[key] = fn else fn() end
+	end)
+end
+ns.On("PLAYER_REGEN_ENABLED", function()
+	for key, fn in pairs(afterCombat) do
+		afterCombat[key] = nil
+		ns.Idle(key, 1, fn)
+	end
+end)
+
 function ns.Now()
 	return ns.Call(_G.GetServerTime) or (time and time()) or 0
 end

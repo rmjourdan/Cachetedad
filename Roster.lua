@@ -1,0 +1,157 @@
+-- Roster: the native guild roster merged with the synced records, so members without the addon
+-- still appear. Building, filtering and sorting are pure (tested headless).
+local _, ns = ...
+local Roster = {}
+ns.Roster = Roster
+
+Roster.members = {}     -- from GetGuildRosterInfo, rebuilt on GUILD_ROSTER_UPDATE
+
+-- Seconds since a member was online, from GetGuildRosterLastOnline's years, months, days, hours.
+function Roster.SecondsAgo(y, m, d, h)
+	if not (y or m or d or h) then return nil end
+	return ((((y or 0) * 365 + (m or 0) * 30 + (d or 0)) * 24) + (h or 0)) * 3600
+end
+
+function Roster.ReadNative()
+	local out = {}
+	for i = 1, ns.Call(_G.GetNumGuildMembers) or 0 do
+		local raw, rank, rankIndex, level, className, zone, note, _, online, _, classFile = ns.Call(_G.GetGuildRosterInfo, i)
+		local key, display = ns.NameKey(raw)
+		if key then
+			out[#out + 1] = {
+				key = key, display = display, whisper = raw, rank = ns.Clean(rank), rankIndex = ns.Clean(rankIndex),
+				level = ns.Clean(level), className = ns.Clean(className), class = ns.Clean(classFile),
+				zone = ns.Clean(zone), note = ns.Clean(note), online = ns.Clean(online) and true or false,
+				seen = Roster.SecondsAgo(ns.Call(_G.GetGuildRosterLastOnline, i)),
+			}
+		end
+	end
+	return out
+end
+
+local function profs(d)
+	local out = {}
+	for _, p in ipairs(type(d.pf) == "table" and d.pf or {}) do
+		if type(p) == "table" and type(p.n) == "string" and not p.s then out[#out + 1] = p end
+	end
+	return out
+end
+
+-- One row per member; records of characters no longer in the guild are left out once the native
+-- roster is known.
+function Roster.BuildRows(members, recs, vers)
+	local rows, byKey = {}, {}
+	local function add(key)
+		local p = recs.p[key]
+		local d = p and type(p.d) == "table" and p.d or {}
+		local i, r = recs.i[key], recs.r[key]
+		local row = {
+			key = key, display = d.n, class = d.c, level = d.l, spec = d.s, ilvl = d.il, profs = profs(d),
+			main = type(d.mn) == "string" and d.mn ~= key and d.mn or nil,
+			fresh = { p = p and p.at, i = i and i.at, r = r and r.at, k = i and type(i.d) == "table" and i.d.ka },
+			hasAddon = (p or i or r) and true or false,
+			version = vers and vers[key] and vers[key].v,
+		}
+		rows[#rows + 1] = row
+		byKey[key] = row
+		return row
+	end
+	for _, m in ipairs(members) do
+		local row = add(m.key)
+		row.display = m.display or row.display
+		row.whisper = m.whisper
+		row.rank, row.rankIndex, row.className, row.zone, row.note = m.rank, m.rankIndex, m.className, m.zone, m.note
+		row.class = m.class or row.class
+		row.level = m.level or row.level
+		row.online, row.seen = m.online, m.seen
+	end
+	if #members == 0 then
+		for key in pairs(recs.p) do if not byKey[key] then add(key) end end
+	end
+	for _, row in ipairs(rows) do
+		row.first, row.surname = ns.SplitName(row.display or row.key)
+		local main = row.main and byKey[row.main]
+		row.mainName = main and main.first or row.main
+		row.whisper = row.whisper or row.display
+	end
+	return rows
+end
+
+-- f: { text, class, spec, prof, mode = "all" | "online" | "mains", has = { [key] = true } }
+function Roster.Filter(rows, f)
+	local out = {}
+	local text = f.text and f.text ~= "" and f.text:lower() or nil
+	for _, row in ipairs(rows) do
+		local keep = true
+		if f.has then keep = f.has[row.key] and true or false
+		elseif text then keep = row.key:find(text, 1, true) ~= nil end
+		if keep and f.class then keep = row.class == f.class end
+		if keep and f.spec then keep = row.spec == f.spec end
+		if keep and f.prof then
+			keep = false
+			for _, p in ipairs(row.profs) do if p.n == f.prof then keep = true end end
+		end
+		if keep and f.mode == "online" then keep = row.online == true end
+		if keep and f.mode == "mains" then keep = row.main == nil end
+		if keep then out[#out + 1] = row end
+	end
+	return out
+end
+
+local function byName(a, b) return a.key < b.key end
+local SORTS = {
+	name = function(a, b) return a.key < b.key end,
+	rank = function(a, b) return (a.rankIndex or 99) < (b.rankIndex or 99) end,
+	spec = function(a, b) return (a.spec or "~") < (b.spec or "~") end,
+	level = function(a, b) return (a.level or 0) > (b.level or 0) end,
+	ilvl = function(a, b) return (a.ilvl or 0) > (b.ilvl or 0) end,
+	prof = function(a, b) return ((a.profs[1] or {}).r or 0) > ((b.profs[1] or {}).r or 0) end,
+	data = function(a, b) return (a.fresh.p or 0) > (b.fresh.p or 0) end,
+	seen = function(a, b)
+		if a.online ~= b.online then return a.online == true end
+		return (a.seen or math.huge) < (b.seen or math.huge)
+	end,
+}
+
+-- Sorts in place by column; ties go by name. desc flips the column's natural order.
+function Roster.Sort(rows, col, desc)
+	local cmp = SORTS[col] or SORTS.name
+	table.sort(rows, function(a, b)
+		local x, y = cmp(a, b), cmp(b, a)
+		if x == y then return byName(a, b) end
+		if desc then return y end
+		return x
+	end)
+	return rows
+end
+
+function Roster.Counts(rows)
+	local c = { chars = #rows, online = 0, addon = 0, recipes = 0 }
+	for _, row in ipairs(rows) do
+		if row.online then c.online = c.online + 1 end
+		if row.hasAddon then c.addon = c.addon + 1 end
+		if row.fresh.r then c.recipes = c.recipes + 1 end
+	end
+	return c
+end
+
+-- Current rows for the UI (members read on the last roster update).
+function Roster.Rows()
+	local g = ns.GuildDB()
+	if not g then return {} end
+	return Roster.BuildRows(Roster.members, g.recs, g.vers)
+end
+
+function Roster.IsOnline(key)
+	return Roster.online and Roster.online[key] or false
+end
+
+ns.On("GUILD_ROSTER_UPDATE", function()
+	ns.Debounce("rosterRead", 0.5, function()
+		Roster.members = Roster.ReadNative()
+		local on = {}
+		for _, m in ipairs(Roster.members) do if m.online then on[m.key] = m.whisper end end
+		Roster.online = on
+		ns.Fire("HMD_ROSTER")
+	end)
+end)
