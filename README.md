@@ -6,6 +6,16 @@ Guild addon for WoW Forever: who is who in the guild, what each member has and w
 
 ## Instalación
 
+**Fácil (Windows):**
+1. Descarga `Instalar-Cachetedad.bat` desde https://github.com/rmjourdan/Cachetedad/releases/latest
+2. Haz doble clic. Busca tu carpeta de WoW Forever (o te pide elegirla), descarga la última versión y la deja en `Interface/AddOns/Cachetedad`.
+3. Entra al juego, o escribe `/reload` si ya estabas dentro.
+
+Windows puede avisar que el archivo viene de internet ("Windows protegió su PC"): pulsa "Más información" y luego "Ejecutar de todas formas". El navegador también puede pedir confirmar la descarga ("Conservar"). El script solo escribe en la carpeta `AddOns/Cachetedad`; nunca toca `WTF` ni tus datos guardados.
+
+**Actualizar:** haz doble clic en `Actualizar-Cachetedad.bat`, dentro de `Interface/AddOns/Cachetedad`. Si ya tienes la última versión, no cambia nada. Guarda la versión anterior y la restaura si algo falla.
+
+**Manual:**
 1. Descarga el último `Cachetedad-<versión>.zip` desde https://github.com/rmjourdan/Cachetedad/releases/latest
 2. Descomprímelo dentro de `World of Warcraft/_forever_/Interface/AddOns`. Debe quedar la carpeta `Interface/AddOns/Cachetedad`.
 3. Entra al juego, o escribe `/reload` si ya estabas dentro.
@@ -14,6 +24,16 @@ Abre la ventana con `/kht`. Para compartir tus recetas, abre una vez la ventana 
 
 ## Install
 
+**Easy (Windows):**
+1. Download `Instalar-Cachetedad.bat` from https://github.com/rmjourdan/Cachetedad/releases/latest
+2. Double-click it. It finds your WoW Forever folder (or asks you to pick it), downloads the latest version and puts it in `Interface/AddOns/Cachetedad`.
+3. Log in, or type `/reload` if you are already in game.
+
+Windows may warn that the file comes from the internet ("Windows protected your PC"): click "More info", then "Run anyway". Your browser may also ask you to confirm the download ("Keep"). The script only writes to the `AddOns/Cachetedad` folder; it never touches `WTF` or your saved data.
+
+**Update:** double-click `Actualizar-Cachetedad.bat` inside `Interface/AddOns/Cachetedad`. If you already have the latest version, nothing changes. It keeps the previous version and restores it if anything fails.
+
+**Manual:**
 1. Download the latest `Cachetedad-<version>.zip` from https://github.com/rmjourdan/Cachetedad/releases/latest
 2. Unzip it into `World of Warcraft/_forever_/Interface/AddOns`. You should end up with `Interface/AddOns/Cachetedad`.
 3. Log in, or type `/reload` if you are already in game.
