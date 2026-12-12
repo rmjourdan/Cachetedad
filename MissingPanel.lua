@@ -56,6 +56,7 @@ end
 local function infoText(e)
 	local parts = {}
 	if e.hidden == "variant" then parts[#parts + 1] = L.VARIANT end
+	if e.twin then parts[#parts + 1] = L.TWIN end
 	if e.hidden == "unavailable" and not e.why then parts[#parts + 1] = L.NOT_FOR_YOU end
 	if e.reqSkill then parts[#parts + 1] = L.REQ_SKILL:format(e.reqSkill)
 	elseif e.trivial then parts[#parts + 1] = L.TRIVIAL_AT:format(e.trivial) end

@@ -193,9 +193,10 @@ end
 -- Capture: while a profession window is open, the recipes the client lists as not learned.
 -- Kept per character in CachetedadDB.missing[charKey][profession] = { at, list = { { s, i, src, n, t, v } } }
 -- (s spell/recipe id, i crafted item or 0, src the client's source text or nil, n the client's
--- recipe name, t its grey (maxTrivialLevel) skill, v = 1 when the name is that of a learned recipe
--- or of an earlier unlearned one: a variant, e.g. the other faction's). 0.2.0 entries have only
--- s, i, src. Local only: nothing here is synced.
+-- recipe name, t its grey (maxTrivialLevel) skill, v = 1 when a learned recipe has the same name
+-- (a variant), w = 1 when another unlearned recipe has the same name: which of the two this
+-- character can learn is unknown, so both stay shown). 0.2.0 entries have only s, i, src.
+-- Local only: nothing here is synced.
 ---------------------------------------------------------------------------
 local MAX_MISSING = 800
 
@@ -216,12 +217,14 @@ function Missing.Capture(prof)
 	if not (T and ns.db and ns.me and type(prof) == "string" and prof ~= "") then return end
 	local ids = ns.Call(T.GetAllRecipeIDs)
 	if type(ids) ~= "table" then return end
-	local list, infos, seen = {}, {}, {}
+	local list, infos, learnedNames, unlearnedNames = {}, {}, {}, {}
 	for _, id in ipairs(ids) do
 		local info = ns.Call(T.GetRecipeInfo, id)
 		if type(info) == "table" then
 			infos[#infos + 1] = { id, info }
-			if info.learned == true and named(info.name) then seen[info.name] = true end
+			local n = named(info.name)
+			if n and info.learned == true then learnedNames[n] = true end
+			if n and info.learned == false then unlearnedNames[n] = (unlearnedNames[n] or 0) + 1 end
 		end
 	end
 	for _, p in ipairs(infos) do
@@ -231,8 +234,8 @@ function Missing.Capture(prof)
 			local item = type(sch) == "table" and ns.Clean(sch.outputItemID) or 0
 			local n, t = named(info.name), ns.Clean(info.maxTrivialLevel)
 			list[#list + 1] = { s = id, i = type(item) == "number" and item or 0, src = plain(ns.Call(T.GetRecipeSourceText, id)),
-				n = n, t = type(t) == "number" and t > 0 and t or nil, v = (n and seen[n]) and 1 or nil }
-			if n then seen[n] = true end
+				n = n, t = type(t) == "number" and t > 0 and t or nil, v = (n and learnedNames[n]) and 1 or nil,
+				w = (n and not learnedNames[n] and unlearnedNames[n] > 1) and 1 or nil }
 		end
 	end
 	ns.db.missing = ns.db.missing or {}
@@ -324,6 +327,7 @@ local function enrich(e, P, C)
 			if r and r.available ~= false then row = r; break end
 			first = first or r
 		end
+		if not row and first and first.available == false then e.trainersOff = true end
 		row = row or first or { label = ns.Call(C.Name, "npc", trainers[1]) }
 	end
 	if not row and e.recipeItem and type(P.Lookup) == "table" then
@@ -343,7 +347,7 @@ local function enrich(e, P, C)
 end
 
 local enriched = {}   -- spell -> Polestar's fields for it, this session
-local ENRICHED = { "recipeItem", "reqSkill", "type", "where", "map", "x", "y", "available", "why" }
+local ENRICHED = { "recipeItem", "reqSkill", "type", "where", "map", "x", "y", "available", "why", "trainersOff" }
 
 -- Recipe items are tradeable unless bind on pickup (client data, when the item is cached).
 local function tradeable(item)
@@ -383,7 +387,8 @@ function Missing.List(prof, budget)
 		from = "client"
 		for _, m in ipairs(client.list) do
 			if not known[m.s] then
-				base[#base + 1] = { s = m.s, i = m.i ~= 0 and m.i or nil, src = m.src, name = m.n, trivial = m.t, variant = m.v }
+				base[#base + 1] = { s = m.s, i = m.i ~= 0 and m.i or nil, src = m.src, name = m.n, trivial = m.t, variant = m.v,
+					twin = m.w }
 			end
 		end
 	elseif C then
@@ -420,7 +425,9 @@ function Missing.List(prof, budget)
 		e.tradeable = tradeable(e.recipeItem)
 		e.tier = tier(e, rank)
 		e.learnable = e.tier < 3
-		e.hidden = (e.variant and "variant") or (e.available == false and "unavailable") or nil
+		-- hidden only on a clear signal: a learned recipe has the name, or every trainer that teaches
+		-- it is unavailable to us (another faction's); a reputation- or level-gated source stays shown
+		e.hidden = (e.variant and "variant") or (e.trainersOff and "unavailable") or nil
 		e.crafters, e.holders = {}, {}
 		for key in pairs(Index.SpellCrafters(e.s) or {}) do
 			if key ~= ns.me.key then e.crafters[#e.crafters + 1] = key end
@@ -450,7 +457,7 @@ function Missing.Sort(list, nameOf)
 	return list
 end
 
--- By source; hidden ones (variants, not available to us) only with showHidden.
+-- By source; hidden ones (variants, trainers not available to us) only with showHidden.
 function Missing.Filter(list, source, showHidden)
 	local out = {}
 	for _, e in ipairs(list) do
