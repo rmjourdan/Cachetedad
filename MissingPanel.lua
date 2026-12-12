@@ -24,7 +24,6 @@ local RED, GREY, WHITE, DIM = "|cffff5a5a", "|cffb0b0b0", "|cffe6e6e6", "|cffc0c
 local DASH, MARK = "|cff808080-|r", "|cffffd100*|r "   -- the mark leads, so a cut name keeps it
 local TOGGLE_OPEN, TOGGLE_CLOSED = "Interface\\Buttons\\UI-MinusButton-Up", "Interface\\Buttons\\UI-PlusButton-Up"
 local TRADE_YES, TRADE_NO = "Interface\\RaidFrame\\ReadyCheck-Ready", "Interface\\RaidFrame\\ReadyCheck-NotReady"
-local BAR = "Interface\\TargetingFrame\\UI-StatusBar"
 
 local fallback = {}
 local function state()
@@ -116,16 +115,9 @@ local function chip(panel, i)
 	b.skill:SetPoint("TOPRIGHT", b, "TOPRIGHT", -8, -5)
 	b.label = UI.Text(b, "GameFontNormalSmall", "LEFT", 180 - 30 - 8 - 52 - 4)
 	b.label:SetPoint("TOPLEFT", b, "TOPLEFT", 30, -5)
-	b.bar = CreateFrame("StatusBar", nil, b)
-	b.bar:SetHeight(3)
+	b.bar = UI.Bar(b, 10, 3)
 	b.bar:SetPoint("BOTTOMLEFT", b, "BOTTOMLEFT", 30, 6)
 	b.bar:SetPoint("BOTTOMRIGHT", b, "BOTTOMRIGHT", -8, 6)
-	b.bar:SetStatusBarTexture(BAR)
-	b.bar:SetStatusBarColor(0.1, 0.45, 0.95)
-	b.bar:SetMinMaxValues(0, 1)
-	local bg = b.bar:CreateTexture(nil, "BACKGROUND")
-	bg:SetAllPoints(b.bar)
-	bg:SetColorTexture(0, 0, 0, 0.5)
 	return b
 end
 

@@ -6,7 +6,7 @@ local L = ns.L
 local UI, Roster = ns.UI, ns.Roster
 
 local filter = { text = "", mode = "all", sort = "name", desc = false }
-local list, counts, search, classBtn, specBtn, profBtn, modeBtns, headers
+local list, counts, search, classBtn, specBtn, profBtn, modeBtns, modeChips, headers
 local allRows = {}
 
 local COLS = {
@@ -48,9 +48,7 @@ local function refresh(_, f)
 	classBtn:SetText(filter.className or L.ALL_CLASSES)
 	specBtn:SetText(filter.spec or L.ALL_SPECS)
 	profBtn:SetText(filter.prof or L.ALL_PROFS)
-	for mode, b in pairs(modeBtns) do
-		if mode == filter.mode then b:LockHighlight() else b:UnlockHighlight() end
-	end
+	modeChips.Select(filter.mode)
 	headers.Update()
 	f.footer:SetText(L.CLICK_ROW)
 	ns.Character.Refresh()
@@ -136,8 +134,19 @@ local function buildRow(parent)
 				dot:SetPoint("LEFT", row, "LEFT", x + 6 + (i - 1) * 11, 0)
 				row.dots[i] = dot
 			end
+		elseif col.key == "name" then
+			row.class = UI.NewIcon(row, 14)
+			row.class:SetPoint("LEFT", row, "LEFT", x, 0)
+			cells.name = UI.Text(row, "GameFontNormalSmall", "LEFT", col.w - 22)
+			cells.name:SetPoint("LEFT", row.class, "RIGHT", 4, 0)
+		elseif col.key == "seen" then
+			row.online = UI.NewIcon(row, 10)
+			row.online:SetTexture(UI.ART.online)
+			row.online:SetPoint("LEFT", row, "LEFT", x, 0)
+			cells.seen = UI.Text(row, "GameFontHighlightSmall", "LEFT", col.w - 18)
+			cells.seen:SetPoint("LEFT", row.online, "RIGHT", 4, 0)
 		else
-			local t = UI.Text(row, col.key == "name" and "GameFontNormalSmall" or "GameFontHighlightSmall", col.justify or "LEFT", col.w - 4)
+			local t = UI.Text(row, "GameFontHighlightSmall", col.justify or "LEFT", col.w - 4)
 			t:SetPoint("LEFT", row, "LEFT", x, 0)
 			cells[col.key] = t
 		end
@@ -159,6 +168,7 @@ local function fillRow(row, d)
 	local now = ns.Now()
 	local cells = row.cells
 	local surname = d.surname ~= "" and (" |cffb0b0b0" .. d.surname .. "|r") or ""
+	UI.ClassIcon(row.class, d.class)
 	cells.name:SetText(UI.Colored(d.first, d.class) .. surname)
 	cells.rank:SetText(d.main and L.ALT_OF:format(d.mainName or "?") or (d.rank or ""))
 	cells.spec:SetText(d.spec or (d.hasAddon and "" or L.UNKNOWN))
@@ -167,8 +177,7 @@ local function fillRow(row, d)
 	for i = 1, 2 do
 		local p, slot = d.profs[i], row.profs[i]
 		if p then
-			slot.icon:SetTexture(p.ic or "Interface\\Icons\\INV_Misc_QuestionMark")
-			slot.icon:Show()
+			UI.Icon(slot.icon, p.ic)
 			slot.text:SetText(p.r or L.UNKNOWN)
 		else
 			slot.icon:Hide()
@@ -178,6 +187,7 @@ local function fillRow(row, d)
 	freshDot(row.dots[1], d.fresh.p, now)
 	freshDot(row.dots[2], d.fresh.i, now)
 	freshDot(row.dots[3], d.fresh.r, now)
+	row.online:SetShown(d.online and true or false)
 	cells.seen:SetText(d.online and ("|cff40ff40" .. L.ONLINE .. "|r") or UI.Ago(d.seen))
 end
 
@@ -214,14 +224,10 @@ local function build(panel, f)
 	counts = UI.Text(panel, "GameFontNormalSmall", "LEFT")
 	counts:SetPoint("TOPLEFT", f, "TOPLEFT", 72, -66)
 
-	modeBtns = {}
-	local prev
-	for _, m in ipairs({ { "mains", L.MODE_MAINS }, { "online", L.MODE_ONLINE }, { "all", L.MODE_ALL } }) do
-		local b = UI.Button(panel, m[2], 76, function() filter.mode = m[1]; changed() end)
-		if prev then b:SetPoint("RIGHT", prev, "LEFT", -2, 0) else b:SetPoint("TOPRIGHT", f, "TOPRIGHT", -10, -60) end
-		modeBtns[m[1]] = b
-		prev = b
-	end
+	modeChips = UI.Chips(panel, { { "all", L.MODE_ALL }, { "online", L.MODE_ONLINE }, { "mains", L.MODE_MAINS } }, 76,
+		function(mode) filter.mode = mode; changed() end)
+	modeChips.first:SetPoint("TOPRIGHT", f, "TOPRIGHT", -10 - 2 * (76 + 4), -60)
+	modeBtns = modeChips.buttons
 
 	-- Column headers: click sorts, a second click reverses.
 	headers = UI.Headers(panel, f.Inset, 10, -4, COLS, {

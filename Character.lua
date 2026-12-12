@@ -172,26 +172,26 @@ local LEFT, RIGHT, BOTTOM = { 1, 2, 3, 15, 5, 4, 19, 9 }, { 10, 6, 7, 8, 11, 12,
 local SLOT_NAMES = { "HEADSLOT", "NECKSLOT", "SHOULDERSLOT", "SHIRTSLOT", "CHESTSLOT", "WAISTSLOT", "LEGSSLOT", "FEETSLOT",
 	"WRISTSLOT", "HANDSSLOT", "FINGER0SLOT", "FINGER1SLOT", "TRINKET0SLOT", "TRINKET1SLOT", "BACKSLOT", "MAINHANDSLOT",
 	"SECONDARYHANDSLOT", "RANGEDSLOT", "TABARDSLOT" }
-local BAR = "Interface\\TargetingFrame\\UI-StatusBar"
 local EMPTY_ICON = "Interface\\PaperDoll\\UI-Backpack-EmptySlot"
 local GOOD = "|cff1eff00"
 
 local page, view, key, source
 
-local function bar(parent, w)
-	local s = CreateFrame("StatusBar", nil, parent)
-	s:SetSize(w, 5)
-	s:SetStatusBarTexture(BAR)
-	s:SetMinMaxValues(0, 1)
-	local bg = s:CreateTexture(nil, "BACKGROUND")
-	bg:SetAllPoints(s)
-	bg:SetColorTexture(0, 0, 0, 0.45)
-	return s
-end
-
 local function label(parent, text)
 	local t = UI.Text(parent, "GameFontDisableSmall", "LEFT")
 	t:SetText(text:upper())
+	return t
+end
+
+-- A section head of the right column: the small grey label and a gold hairline to the edge.
+local function head(parent, f, text, x, y)
+	local t = label(parent, text)
+	t:SetPoint("TOPLEFT", f, "TOPLEFT", x, y)
+	t.rule = parent:CreateTexture(nil, "ARTWORK")
+	t.rule:SetColorTexture(1, 0.82, 0, 0.25)
+	t.rule:SetHeight(1)
+	t.rule:SetPoint("LEFT", t, "RIGHT", 6, 0)
+	t.rule:SetPoint("RIGHT", f, "RIGHT", -16, 0)
 	return t
 end
 
@@ -250,8 +250,10 @@ local function build(panel, f)
 	page.prevBtn:SetPoint("RIGHT", page.pos, "LEFT", -2, 0)
 
 	-- Header: the name is the one big thing; the rest is smaller and grey.
-	page.name = UI.Text(page, "GameFontNormalHuge", "LEFT", 380)
-	page.name:SetPoint("TOPLEFT", f, "TOPLEFT", 20, -66)
+	page.class = UI.NewIcon(page, 28)
+	page.class:SetPoint("TOPLEFT", f, "TOPLEFT", 18, -64)
+	page.name = UI.Text(page, "GameFontNormalHuge", "LEFT", 348)
+	page.name:SetPoint("TOPLEFT", f, "TOPLEFT", 52, -66)
 	page.summary = UI.Text(page, "GameFontHighlight", "LEFT", 400)
 	page.summary:SetPoint("TOPLEFT", page.name, "BOTTOMLEFT", 0, -4)
 	page.status = UI.Text(page, "GameFontDisableSmall", "LEFT", 400)
@@ -291,10 +293,10 @@ local function build(panel, f)
 
 	-- Right column: talents, professions, data age.
 	local x = 432
-	page.talentHead = label(page, L.TALENTS)
-	page.talentHead:SetPoint("TOPLEFT", f, "TOPLEFT", x, top)
+	page.talentHead = head(page, f, L.TALENTS, x, top)
 	page.talentSum = UI.Text(page, "GameFontHighlightSmall", "RIGHT", 80)
 	page.talentSum:SetPoint("TOPRIGHT", f, "TOPRIGHT", -16, top)
+	page.talentHead.rule:SetPoint("RIGHT", page.talentSum, "LEFT", -6, 0)   -- the rule stops before the summary
 	page.trees = {}
 	for i = 1, 3 do
 		local y = top - 16 - (i - 1) * 24
@@ -302,30 +304,29 @@ local function build(panel, f)
 		n:SetPoint("TOPLEFT", f, "TOPLEFT", x, y)
 		local p = UI.Text(page, "GameFontHighlightSmall", "RIGHT", 40)
 		p:SetPoint("TOPRIGHT", f, "TOPRIGHT", -16, y)
-		local b = bar(page, 774 - x - 16)
+		local b = UI.Bar(page, 774 - x - 16)
 		b:SetPoint("TOPLEFT", f, "TOPLEFT", x, y - 14)
 		page.trees[i] = { name = n, points = p, bar = b }
 	end
 	local py = top - 16 - 3 * 24 - 10
-	page.profHead = label(page, L.PROFESSIONS)
-	page.profHead:SetPoint("TOPLEFT", f, "TOPLEFT", x, py)
+	page.profHead = head(page, f, L.PROFESSIONS, x, py)
 	page.profs = {}
 	for i = 1, 6 do
 		local y = py - 16 - (i - 1) * 24
-		local n = UI.Text(page, "GameFontHighlightSmall", "LEFT", 200)
-		n:SetPoint("TOPLEFT", f, "TOPLEFT", x, y)
+		local ic = UI.NewIcon(page, 14)
+		ic:SetPoint("TOPLEFT", f, "TOPLEFT", x, y + 2)
+		local n = UI.Text(page, "GameFontHighlightSmall", "LEFT", 182)
+		n:SetPoint("TOPLEFT", f, "TOPLEFT", x + 18, y)
 		local r = UI.Text(page, "GameFontNormalSmall", "RIGHT", 40)
 		r:SetPoint("TOPRIGHT", f, "TOPRIGHT", -76, y)
 		local v = UI.Text(page, "GameFontHighlightSmall", "RIGHT", 60)
 		v:SetPoint("TOPRIGHT", f, "TOPRIGHT", -16, y)
-		local b = bar(page, 774 - x - 16)
-		b:SetPoint("TOPLEFT", f, "TOPLEFT", x, y - 14)
-		b:SetStatusBarColor(0.1, 0.45, 0.95)
-		page.profs[i] = { name = n, rank = r, value = v, bar = b }
+		local b = UI.Bar(page, 774 - x - 34)
+		b:SetPoint("TOPLEFT", f, "TOPLEFT", x + 18, y - 14)
+		page.profs[i] = { icon = ic, name = n, rank = r, value = v, bar = b }
 	end
 	local dy = py - 16 - 6 * 24 - 8
-	page.dataHead = label(page, L.DATA_HEAD)
-	page.dataHead:SetPoint("TOPLEFT", f, "TOPLEFT", x, dy)
+	page.dataHead = head(page, f, L.DATA_HEAD, x, dy)
 	page.data = {}
 	for i = 1, 3 do
 		local t = UI.Text(page, "GameFontHighlightSmall", "LEFT", 774 - x - 16)
@@ -352,6 +353,7 @@ function Character.Refresh()
 	local d = Character.Data(g, key)
 	local now = ns.Now()
 	local surname = row.surname ~= "" and (" |cffb0b0b0" .. row.surname .. "|r") or ""
+	UI.ClassIcon(page.class, row.class)
 	page.name:SetText(UI.Colored(row.first, row.class) .. surname)
 	local summary = Character.Summary(row, d)
 	local alts = 0
@@ -390,6 +392,7 @@ function Character.Refresh()
 	for _, t in ipairs(trees) do total = total + t.p end
 	page.talentSum:SetText(Character.TalentText(d) or (has and L.UNKNOWN or ""))
 	page.talentHead:SetShown(has)
+	page.talentHead.rule:SetShown(has)
 	for i, slot in ipairs(page.trees) do
 		local t = trees[i]
 		slot.name:SetText(t and t.n or "")
@@ -403,6 +406,7 @@ function Character.Refresh()
 
 	local profs = Character.Professions(d)
 	page.profHead:SetShown(has)
+	page.profHead.rule:SetShown(has)
 	for i, slot in ipairs(page.profs) do
 		local p = profs[i]
 		slot.name:SetText(p and p.n or "")
@@ -410,10 +414,11 @@ function Character.Refresh()
 		local rank = p and g and Character.ProfRank(g.recs, key, p)
 		slot.rank:SetText(rank and ("#%d"):format(rank) or "")
 		slot.bar:SetShown(p ~= nil)
-		if p then slot.bar:SetValue((p.r and p.m and p.m > 0) and p.r / p.m or 0) end
+		if p then UI.Icon(slot.icon, p.ic); slot.bar:SetValue((p.r and p.m and p.m > 0) and p.r / p.m or 0) else slot.icon:Hide() end
 	end
 
 	page.dataHead:SetShown(has)
+	page.dataHead.rule:SetShown(has)
 	local lines = Character.DataLines(g, row)
 	for i, t in ipairs(page.data) do
 		local l = lines[i]

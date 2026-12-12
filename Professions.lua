@@ -110,8 +110,7 @@ end
 ---------------------------------------------------------------------------
 local LEVELS = { 75, 150, 225, 300 }
 local KIND_LABEL = { craft = L.PROF_CRAFT, gather = L.PROF_GATHER, secondary = L.PROF_SECONDARY }
-local BAR = "Interface\\TargetingFrame\\UI-StatusBar"
-local profList, memberList, title, subtitle, skillBtn, empty
+local profList, memberList, title, titleIcon, subtitle, skillBtn, empty
 local selected, minSkill, shownKey
 
 local function myNames()
@@ -124,8 +123,7 @@ end
 local function buildProfRow(parent)
 	local row = CreateFrame("Button", nil, parent)
 	row:SetHighlightTexture("Interface\\QuestFrame\\UI-QuestTitleHighlight", "ADD")
-	row.icon = row:CreateTexture(nil, "ARTWORK")
-	row.icon:SetSize(14, 14)
+	row.icon = UI.NewIcon(row, 16)
 	row.icon:SetPoint("LEFT", row, "LEFT", 6, 0)
 	row.name = UI.Text(row, "GameFontHighlightSmall", "LEFT", 150)
 	row.name:SetPoint("LEFT", row.icon, "RIGHT", 6, 0)
@@ -147,7 +145,7 @@ local function fillProfRow(row, it)
 	row.count:SetShown(not isHeader)
 	row:EnableMouse(not isHeader)
 	if isHeader then row.header:SetText(it.label:upper()); row:UnlockHighlight(); return end
-	row.icon:SetTexture(it.prof.icon or "Interface\\Icons\\INV_Misc_QuestionMark")
+	UI.Icon(row.icon, it.prof.icon)
 	row.name:SetText(it.prof.name)
 	row.count:SetText(#it.prof.members)
 	if it.prof.key == selected then row:LockHighlight() else row:UnlockHighlight() end
@@ -157,23 +155,21 @@ local function buildMemberRow(parent)
 	local row = CreateFrame("Button", nil, parent)
 	row:RegisterForClicks("LeftButtonUp")
 	row:SetHighlightTexture("Interface\\QuestFrame\\UI-QuestTitleHighlight", "ADD")
-	row.name = UI.Text(row, "GameFontNormalSmall", "LEFT", 170)
-	row.name:SetPoint("LEFT", row, "LEFT", 6, 0)
-	row.bar = CreateFrame("StatusBar", nil, row)
-	row.bar:SetSize(120, 6)
+	row.class = UI.NewIcon(row, 14)
+	row.class:SetPoint("LEFT", row, "LEFT", 6, 0)
+	row.name = UI.Text(row, "GameFontNormalSmall", "LEFT", 152)
+	row.name:SetPoint("LEFT", row.class, "RIGHT", 4, 0)
+	row.bar = UI.Bar(row, 120, 6)
 	row.bar:SetPoint("LEFT", row, "LEFT", 180, 0)
-	row.bar:SetStatusBarTexture(BAR)
-	row.bar:SetStatusBarColor(0.1, 0.45, 0.95)
-	row.bar:SetMinMaxValues(0, 1)
-	local bg = row.bar:CreateTexture(nil, "BACKGROUND")
-	bg:SetAllPoints(row.bar)
-	bg:SetColorTexture(0, 0, 0, 0.45)
 	row.skill = UI.Text(row, "GameFontHighlightSmall", "RIGHT", 60)
 	row.skill:SetPoint("LEFT", row.bar, "RIGHT", 4, 0)
 	row.src = UI.Text(row, "GameFontDisableSmall", "LEFT", 110)
 	row.src:SetPoint("LEFT", row, "LEFT", 375, 0)
-	row.seen = UI.Text(row, "GameFontHighlightSmall", "LEFT", 90)
-	row.seen:SetPoint("LEFT", row, "LEFT", 450, 0)
+	row.online = UI.NewIcon(row, 10)
+	row.online:SetTexture(UI.ART.online)
+	row.online:SetPoint("LEFT", row, "LEFT", 450, 0)
+	row.seen = UI.Text(row, "GameFontHighlightSmall", "LEFT", 80)
+	row.seen:SetPoint("LEFT", row.online, "RIGHT", 4, 0)
 	row:SetScript("OnClick", function(self) if self.item then UI.Whisper(self.item.row.whisper) end end)
 	return row
 end
@@ -181,7 +177,9 @@ end
 local function fillMemberRow(row, m)
 	local r = m.row
 	local surname = r.surname ~= "" and (" |cffb0b0b0" .. r.surname .. "|r") or ""
+	UI.ClassIcon(row.class, r.class)
 	row.name:SetText(UI.Colored(r.first, r.class) .. surname)
+	row.online:SetShown(r.online and true or false)
 	row.bar:SetValue((m.r and m.m and m.m > 0) and m.r / m.m or 0)
 	row.skill:SetText(("%s/%s"):format(m.r and tostring(m.r) or L.UNKNOWN, m.m and tostring(m.m) or L.UNKNOWN))
 	row.src:SetText(m.src == "addon" and L.SRC_ADDON or L.SRC_GUILD_LIST)
@@ -211,6 +209,7 @@ local function refresh(_, f)
 	profList:SetData(items)
 	empty:SetShown(current == nil)
 	title:SetText(current and current.name or "")
+	if current then UI.Icon(titleIcon, current.icon) else titleIcon:Hide() end
 	local members = current and Professions.Members(current, minSkill) or {}
 	subtitle:SetText(current and L.PROF_CHARS:format(#members) or "")
 	skillBtn:SetText(minSkill and L.SKILL_MIN:format(minSkill) or L.SKILL_ALL)
@@ -221,8 +220,10 @@ local function refresh(_, f)
 end
 
 local function build(panel, f)
+	titleIcon = UI.NewIcon(panel, 22)
+	titleIcon:SetPoint("TOPLEFT", f, "TOPLEFT", 236, -48)
 	title = UI.Text(panel, "GameFontNormalLarge", "LEFT", 300)
-	title:SetPoint("TOPLEFT", f, "TOPLEFT", 236, -52)
+	title:SetPoint("LEFT", titleIcon, "RIGHT", 6, 0)
 	subtitle = UI.Text(panel, "GameFontDisableSmall", "LEFT", 200)
 	subtitle:SetPoint("LEFT", title, "RIGHT", 10, 0)
 	skillBtn = UI.Dropdown(panel, L.SKILL_ALL, 120, function(self)
@@ -249,7 +250,7 @@ local function build(panel, f)
 	empty = UI.Text(panel, "GameFontDisable", "LEFT", 500)
 	empty:SetPoint("TOPLEFT", f.Inset, "TOPLEFT", x + 6, -30)
 	empty:SetText(L.PROF_NONE)
-	UI.profs = { profList = profList, memberList = memberList, title = title, subtitle = subtitle, skillBtn = skillBtn, empty = empty }
+	UI.profs = { titleIcon = titleIcon, profList = profList, memberList = memberList, title = title, subtitle = subtitle, skillBtn = skillBtn, empty = empty }
 end
 
 UI.AddPanel("profs", L.TAB_PROFS, build, refresh)
