@@ -195,7 +195,8 @@ end
 -- (s spell/recipe id, i crafted item or 0, src the client's source text or nil, n the client's
 -- recipe name, t its grey (maxTrivialLevel) skill, v = 1 when a learned recipe has the same name
 -- (a variant), w = 1 when another unlearned recipe has the same name: which of the two this
--- character can learn is unknown, so both stay shown). 0.2.0 entries have only s, i, src.
+-- character can learn is unknown, so both stay shown, c its trade-skill category id (0.3.2)).
+-- 0.2.0 entries have only s, i, src: Missing.List works the names out again from spell names.
 -- Local only: nothing here is synced.
 ---------------------------------------------------------------------------
 local MAX_MISSING = 800
@@ -233,9 +234,10 @@ function Missing.Capture(prof)
 			local sch = ns.Call(T.GetRecipeSchematic, id, false)
 			local item = type(sch) == "table" and ns.Clean(sch.outputItemID) or 0
 			local n, t = named(info.name), ns.Clean(info.maxTrivialLevel)
+			local c = ns.Clean(info.categoryID)
 			list[#list + 1] = { s = id, i = type(item) == "number" and item or 0, src = plain(ns.Call(T.GetRecipeSourceText, id)),
 				n = n, t = type(t) == "number" and t > 0 and t or nil, v = (n and learnedNames[n]) and 1 or nil,
-				w = (n and not learnedNames[n] and unlearnedNames[n] > 1) and 1 or nil }
+				w = (n and not learnedNames[n] and unlearnedNames[n] > 1) and 1 or nil, c = type(c) == "number" and c > 0 and c or nil }
 		end
 	end
 	ns.db.missing = ns.db.missing or {}
@@ -267,6 +269,20 @@ local function learnedSet(prof)
 		end
 	end
 	return set
+end
+
+-- Spell names from the client, cached for the session (recipe ids are spell ids).
+local spellNames = {}
+function Missing.SpellName(id)
+	local n = spellNames[id]
+	if n == nil then
+		n = ns.Call(C_Spell and C_Spell.GetSpellName, id)
+		if n == nil then n = ns.Call(_G.GetSpellInfo, id) end
+		n = ns.Clean(n)
+		n = (type(n) == "string" and n ~= "") and n or false
+		if n then spellNames[id] = n end
+	end
+	return n or nil
 end
 
 local function lineOf(prof)
@@ -388,7 +404,7 @@ function Missing.List(prof, budget)
 		for _, m in ipairs(client.list) do
 			if not known[m.s] then
 				base[#base + 1] = { s = m.s, i = m.i ~= 0 and m.i or nil, src = m.src, name = m.n, trivial = m.t, variant = m.v,
-					twin = m.w }
+					twin = m.w, cat = m.c }
 			end
 		end
 	elseif C then
@@ -399,6 +415,21 @@ function Missing.List(prof, budget)
 				if not known[m.s] then base[#base + 1] = { s = m.s, recipeItem = m.recipeItem } end
 			end
 		end
+	end
+	-- Variants and twins from names, so a capture made before 0.2.1 (no names) or while the window
+	-- was still loading hides the same recipes a fresh one would.
+	local learnedNames, counts = {}, {}
+	for spell in pairs(known) do
+		local n = Missing.SpellName(spell)
+		if n then learnedNames[n] = true end
+	end
+	for _, e in ipairs(base) do
+		e.name = e.name or Missing.SpellName(e.s)
+		if e.name then counts[e.name] = (counts[e.name] or 0) + 1 end
+	end
+	for _, e in ipairs(base) do
+		if e.name and learnedNames[e.name] then e.variant = e.variant or 1 end
+		if e.name and not e.variant and counts[e.name] > 1 then e.twin = e.twin or 1 end
 	end
 	local rank = rankOf(prof)
 	local Index = ns.Index
@@ -442,12 +473,26 @@ function Missing.List(prof, budget)
 end
 
 -- Sorted for display: learnable now first, then unknown, then not yet; inside each, by source,
--- required skill (else grey level) and name.
-function Missing.Sort(list, nameOf)
+-- required skill (else grey level) and name. col ("name", "type", "where", "info", "guild")
+-- sorts by that column first, desc reverses it.
+function Missing.Sort(list, nameOf, col, desc)
 	local names = {}
 	for _, e in ipairs(list) do names[e] = (nameOf(e) or ""):lower() end
 	local function skill(e) return e.reqSkill or e.trivial or 9999 end
+	local function help(e) return #e.crafters + #e.holders end
+	local by = {
+		name = function(a, b) return names[a] < names[b] end,
+		type = function(a, b) return (ORDER[a.type] or 99) < (ORDER[b.type] or 99) end,
+		where = function(a, b) return (a.where or "~"):lower() < (b.where or "~"):lower() end,
+		info = function(a, b) return skill(a) < skill(b) end,
+		guild = function(a, b) return help(a) > help(b) end,
+	}
+	local first = by[col]
 	table.sort(list, function(a, b)
+		if first then
+			local x, y = first(a, b), first(b, a)
+			if x ~= y then if desc then return y end return x end
+		end
 		if a.tier ~= b.tier then return a.tier < b.tier end
 		if a.type ~= b.type then return (ORDER[a.type] or 99) < (ORDER[b.type] or 99) end
 		if skill(a) ~= skill(b) then return skill(a) < skill(b) end
@@ -455,6 +500,73 @@ function Missing.Sort(list, nameOf)
 		return a.s < b.s
 	end)
 	return list
+end
+
+-- What each recipe is for, with the "Who has it" tab's derivation (Browse.RecipeKind): the
+-- trade-skill category only when this client names it and the list spans more than one (Forever
+-- files a whole profession under one), else the crafted item's slot or class, else the enchant
+-- name. Sets e.group (stable key) and e.groupLabel.
+function Missing.Group(list, names)
+	local T, cats, n = C_TradeSkillUI, {}, 0
+	for _, e in ipairs(list) do
+		if e.cat and cats[e.cat] == nil then
+			local ci = T and ns.Call(T.GetCategoryInfo, e.cat)
+			local label = type(ci) == "table" and ns.Clean(ci.name)
+			cats[e.cat] = type(label) == "string" and label ~= "" or false
+			if cats[e.cat] then n = n + 1 end
+		end
+	end
+	for _, e in ipairs(list) do
+		local cat = n > 1 and e.cat and cats[e.cat] and e.cat or nil
+		e.group, e.groupLabel = ns.Browse.RecipeKind({ cat = cat, item = e.i, spell = not e.i and e.s or nil }, names)
+	end
+	return list
+end
+
+-- Rows for the list: one header per group (closed ones without their recipes) when there is more
+-- than one group, else the recipes alone. Groups by label, "Other" last; recipes keep their order.
+-- open: a search shows every group open.
+function Missing.Rows(list, closed, open)
+	local groups, order = {}, {}
+	for _, e in ipairs(list) do
+		local g = groups[e.group]
+		if not g then g = { id = e.group, label = e.groupLabel, entries = {} }; groups[e.group] = g; order[#order + 1] = g end
+		g.entries[#g.entries + 1] = e
+	end
+	if #order <= 1 then return list end
+	table.sort(order, function(a, b)
+		if (a.id == "other") ~= (b.id == "other") then return b.id == "other" end
+		return a.label < b.label
+	end)
+	local rows = {}
+	for _, g in ipairs(order) do
+		local isOpen = open or not (closed and closed[g.id])
+		rows[#rows + 1] = { kind = "group", id = g.id, label = g.label, count = #g.entries, open = isOpen }
+		if isOpen then for _, e in ipairs(g.entries) do rows[#rows + 1] = e end end
+	end
+	return rows
+end
+
+-- Recipes matching typed text (name) or a shift-clicked item / recipe link.
+function Missing.Search(list, text, nameOf)
+	local q = ns.Index.ParseQuery(text)
+	if not q then return list end
+	local out = {}
+	for _, e in ipairs(list) do
+		local keep
+		if q.item then keep = e.i == q.item or e.recipeItem == q.item
+		elseif q.spell then keep = e.s == q.spell
+		else keep = (nameOf(e) or ""):lower():find(q.text, 1, true) ~= nil end
+		if keep then out[#out + 1] = e end
+	end
+	return out
+end
+
+-- How many recipes each source has: { [type] = n }.
+function Missing.SourceCounts(list)
+	local out = {}
+	for _, e in ipairs(list) do out[e.type] = (out[e.type] or 0) + 1 end
+	return out
 end
 
 -- By source; hidden ones (variants, trainers not available to us) only with showHidden.
