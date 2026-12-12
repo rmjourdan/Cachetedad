@@ -258,7 +258,9 @@ ns.commands.diag = function()
 end
 
 -- /kht probe: which Forever APIs exist (for the in-game test).
-ns.commands.probe = function()
+ns.commands.probe = function(rest)
+	local sub = (rest or ""):lower()
+	if (sub == "recetas" or sub == "recipes") and ns.Missing then ns.Missing.Probe(); return end
 	local function has(path)
 		local v = _G
 		for part in path:gmatch("[^%.]+") do

@@ -78,6 +78,8 @@ local enUS = {
 	SCAN_NAMELESS = "nameless %s window: %d read",
 	DIAG_TITLE = "Cachetedad diagnostics",
 	PROBE_TITLE = "Forever APIs available:",
+	PROBE_SAVED = "Saved in CachetedadDB.probe (WTF\\Account\\<account>\\SavedVariables\\Cachetedad.lua after /reload or logout).",
+	PROBE_OPEN_WINDOW = "No profession window is open: open one (e.g. Enchanting) and run /kht probe recetas again.",
 	TOOLTIP_CLICK = "Click: open / close",
 }
 
@@ -158,6 +160,8 @@ local esES = {
 	SCAN_NAMELESS = "ventana %s sin nombre: %d leídas",
 	DIAG_TITLE = "Diagnóstico de Cachetedad",
 	PROBE_TITLE = "APIs de Forever disponibles:",
+	PROBE_SAVED = "Guardado en CachetedadDB.probe (WTF\\Account\\<cuenta>\\SavedVariables\\Cachetedad.lua después de /reload o al salir).",
+	PROBE_OPEN_WINDOW = "No hay ninguna ventana de profesión abierta: abre una (por ejemplo Encantamiento) y vuelve a usar /kht probe recetas.",
 	TOOLTIP_CLICK = "Clic: abrir / cerrar",
 }
 

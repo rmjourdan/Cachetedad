@@ -51,3 +51,4 @@ Open the window with `/kht`. To share your recipes, open each profession window 
 | `/kht versiones` | Versión de cada miembro / Each member's version |
 | `/kht diag` | Enviados, recibidos, rechazados, qué frena los envíos, memoria, tus recetas por profesión y acciones bloqueadas / Sent, received, rejected, what holds sends, memory, your recipes per profession and blocked actions |
 | `/kht probe` | APIs disponibles en tu cliente / APIs available in your client |
+| `/kht probe recetas` | Con una ventana de profesión abierta: qué dice el cliente de las recetas que faltan / With a profession window open: what the client says about missing recipes |
