@@ -291,10 +291,12 @@ ns.On("HMD_RECORD", refreshSoon)
 ns.commands[""] = function() UI.Toggle() end
 
 ---------------------------------------------------------------------------
--- Minimap button, only on clients without the addon compartment (the .toc registers there).
+-- Minimap button, next to the addon compartment entry (the .toc registers there). Minimap button
+-- drawers (DaylightUI's, for one) collect named, shown, clickable Button children of Minimap that
+-- carry the tracking-border ring, so this stays one. /kht minimap hides or shows it.
 ---------------------------------------------------------------------------
 ns.On("HMD_READY", function()
-	if _G.AddonCompartmentFrame or UI.minimap or not _G.Minimap then return end
+	if UI.minimap or not _G.Minimap then return end
 	local b = CreateFrame("Button", "CachetedadMinimapButton", Minimap)
 	UI.minimap = b
 	b:SetSize(31, 31)
@@ -320,6 +322,7 @@ ns.On("HMD_READY", function()
 	b:SetScript("OnClick", UI.Toggle)
 	-- OnUpdate only while dragging.
 	b:SetScript("OnDragStart", function(self)
+		if self:GetParent() ~= Minimap then return end   -- a drawer took it: the drawer places it
 		self:SetScript("OnUpdate", function()
 			local mx, my = Minimap:GetCenter()
 			local cx, cy = GetCursorPosition()
@@ -332,8 +335,17 @@ ns.On("HMD_READY", function()
 	b:SetScript("OnEnter", function(self)
 		GameTooltip:SetOwner(self, "ANCHOR_LEFT")
 		GameTooltip:SetText(L.TITLE)
+		GameTooltip:AddLine(ns.VERSION, 0.6, 0.6, 0.6)
+		GameTooltip:AddLine(L.WITH_ADDON:format(ns.Roster.Counts(ns.Roster.Rows()).addon), 1, 0.82, 0)
 		GameTooltip:AddLine(L.TOOLTIP_CLICK, 1, 1, 1)
+		GameTooltip:AddLine(L.TOOLTIP_HIDE, 0.6, 0.6, 0.6)
 		GameTooltip:Show()
 	end)
 	b:SetScript("OnLeave", function() GameTooltip:Hide() end)
+	b:SetShown(not ns.db.settings.minimapHidden)
 end)
+
+ns.commands.minimap = function()
+	ns.db.settings.minimapHidden = (not ns.db.settings.minimapHidden) or nil
+	if UI.minimap then UI.minimap:SetShown(not ns.db.settings.minimapHidden) end
+end

@@ -98,7 +98,7 @@ local enUS = {
 	TIP_HAVE = "Have it: %s",
 	TIP_CRAFT = "Can craft: %s",
 
-	HELP = "Commands: /kht (window), /kht buscar <text or link>, /kht main [name], /kht sync, /kht versiones, /kht diag, /kht probe",
+	HELP = "Commands: /kht (window), /kht buscar <text or link>, /kht main [name], /kht sync, /kht versiones, /kht faltan, /kht minimap, /kht diag, /kht probe",
 	MAIN_SET = "Main for this guild: %s. Your other characters show as alts.",
 	MAIN_UNKNOWN = "Unknown character on this account. Log in with it once.",
 	SYNC_SENT = "Hello sent to the guild.",
@@ -117,6 +117,8 @@ local enUS = {
 	PROBE_SAVED = "Saved in CachetedadDB.probe (WTF\\Account\\<account>\\SavedVariables\\Cachetedad.lua after /reload or logout).",
 	PROBE_OPEN_WINDOW = "No profession window is open: open one (e.g. Enchanting) and run /kht probe recetas again.",
 	TOOLTIP_CLICK = "Click: open / close",
+	TOOLTIP_HIDE = "/kht minimap: hide or show this button",
+	WITH_ADDON = "%d with Cachetedad",
 }
 
 local esES = {
@@ -216,7 +218,7 @@ local esES = {
 	TIP_HAVE = "Lo tienen: %s",
 	TIP_CRAFT = "Lo fabrican: %s",
 
-	HELP = "Comandos: /kht (ventana), /kht buscar <texto o enlace>, /kht main [nombre], /kht sync, /kht versiones, /kht diag, /kht probe",
+	HELP = "Comandos: /kht (ventana), /kht buscar <texto o enlace>, /kht main [nombre], /kht sync, /kht versiones, /kht faltan, /kht minimap, /kht diag, /kht probe",
 	MAIN_SET = "Main de esta hermandad: %s. Tus otros personajes se mostrarán como alts.",
 	MAIN_UNKNOWN = "No conozco a ese personaje en esta cuenta. Entra con él una vez.",
 	SYNC_SENT = "Saludo enviado a la hermandad.",
@@ -235,6 +237,8 @@ local esES = {
 	PROBE_SAVED = "Guardado en CachetedadDB.probe (WTF\\Account\\<cuenta>\\SavedVariables\\Cachetedad.lua después de /reload o al salir).",
 	PROBE_OPEN_WINDOW = "No hay ninguna ventana de profesión abierta: abre una (por ejemplo Encantamiento) y vuelve a usar /kht probe recetas.",
 	TOOLTIP_CLICK = "Clic: abrir / cerrar",
+	TOOLTIP_HIDE = "/kht minimap: ocultar o mostrar este botón",
+	WITH_ADDON = "%d con Cachetedad",
 }
 
 local locale = type(GetLocale) == "function" and GetLocale() or "enUS"
