@@ -68,7 +68,7 @@ end
 function UI.Button(parent, label, w, onClick)
 	local ok, b = pcall(CreateFrame, "Button", nil, parent, "BackdropTemplate")
 	if not ok then b = CreateFrame("Button", nil, parent) end
-	b:SetSize(w, 22)
+	b:SetSize(w, 20)   -- the height of a SearchBox, so a filter row lines up
 	UI.Box(b)
 	b:SetNormalFontObject("GameFontNormalSmall")
 	b:SetHighlightFontObject("GameFontHighlightSmall")
@@ -98,22 +98,24 @@ function UI.Dropdown(parent, label, w, onClick)
 	return b
 end
 
--- Column headers in gold with a hairline under them. cols: { { key, label, w, justify } };
+-- Column headers in gold with a hairline under them. cols: { { key, label, w, justify, sort } };
 -- sort (optional): { get = fn() -> key, desc; set = fn(key) } makes them clickable with an arrow
--- on the sorted one. Returns an object whose Update() redraws the arrow.
+-- on the sorted one. A label gets its column minus the arrow's room. Returns an object whose
+-- Update() redraws the arrow and Relayout() places the columns again after their w changed
+-- (w = 0 hides one). UI.headerSets lists them all (tests check every label fits).
 local SORT_ARROW = "Interface\\Buttons\\UI-SortArrow"
+UI.headerSets = {}
 function UI.Headers(parent, anchor, x, y, cols, sort)
-	local heads = { list = {} }
-	local left = x
+	local heads = { list = {}, cols = cols }
 	for _, col in ipairs(cols) do
 		local h = CreateFrame("Button", nil, parent)
-		h:SetSize(col.w, 18)
-		h:SetPoint("TOPLEFT", anchor, "TOPLEFT", left - 4, y)
-		local t = UI.Text(h, "GameFontNormalSmall", col.justify or "LEFT", col.w - 14)
+		h:SetHeight(18)
+		local sortable = sort and col.label and col.label ~= "" and col.sort ~= false
+		local t = UI.Text(h, "GameFontNormalSmall", col.justify or "LEFT")
 		t:SetPoint("LEFT", h, "LEFT", 4, 0)
 		t:SetText(col.label or "")
-		h.label = t
-		if sort and col.label and col.label ~= "" and col.sort ~= false then
+		h.label, h.room = t, sortable and 15 or 6
+		if sortable then
 			h:SetHighlightTexture(HIGHLIGHT, "ADD")
 			h.arrow = h:CreateTexture(nil, "ARTWORK")
 			h.arrow:SetSize(9, 8)
@@ -127,8 +129,20 @@ function UI.Headers(parent, anchor, x, y, cols, sort)
 		end
 		h.key = col.key
 		heads.list[#heads.list + 1] = h
-		left = left + col.w
 	end
+	function heads.Relayout()
+		local left = x
+		for i, h in ipairs(heads.list) do
+			local w = cols[i].w
+			h:ClearAllPoints()
+			h:SetPoint("TOPLEFT", anchor, "TOPLEFT", left - 4, y)
+			h:SetWidth(math.max(w, 1))
+			h.label:SetWidth(math.max(w - h.room, 1))
+			h:SetShown(w > 0)
+			left = left + w
+		end
+	end
+	heads.Relayout()
 	local line = parent:CreateTexture(nil, "ARTWORK")
 	line:SetColorTexture(1, 0.82, 0, 0.25)
 	line:SetHeight(1)
@@ -145,6 +159,7 @@ function UI.Headers(parent, anchor, x, y, cols, sort)
 		end
 	end
 	heads.Update()
+	UI.headerSets[#UI.headerSets + 1] = heads
 	return heads
 end
 
@@ -305,7 +320,7 @@ local function createFrame()
 	inset:ClearAllPoints()
 	inset:SetPoint("TOPLEFT", f, "TOPLEFT", 4, -86)
 	inset:SetPoint("BOTTOMRIGHT", f, "BOTTOMRIGHT", -6, 26)
-	f.footer = UI.Text(f, "GameFontDisableSmall", "LEFT")
+	f.footer = UI.Text(f, "GameFontDisableSmall", "LEFT", W - 24)
 	f.footer:SetPoint("BOTTOMLEFT", f, "BOTTOMLEFT", 12, 8)
 
 	f.tabs = {}

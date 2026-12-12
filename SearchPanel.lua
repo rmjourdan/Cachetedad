@@ -193,7 +193,7 @@ local function fillRow(row, r)
 		local p = r.person
 		c.tag:SetText(p and tagOf(p.where) or "")
 		c.item:SetText(nameText(r))
-		c.who:SetText(p and who(p.key) or ("|cff9d9d9d" .. L.N_MEMBERS:format(#r.people) .. "|r"))
+		c.who:SetText(p and who(p.key) or ("|cffb0b0b0" .. L.N_MEMBERS:format(#r.people) .. "|r"))
 		c.count:SetText(r.count > 0 and r.count or "")
 		c.state:SetText(p and stateText(p.key, p.online) or "")
 	elseif r.kind == "person" then

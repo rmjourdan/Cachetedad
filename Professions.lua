@@ -180,7 +180,7 @@ end
 
 local function fillMemberRow(row, m)
 	local r = m.row
-	local surname = r.surname ~= "" and (" |cff9d9d9d" .. r.surname .. "|r") or ""
+	local surname = r.surname ~= "" and (" |cffb0b0b0" .. r.surname .. "|r") or ""
 	row.name:SetText(UI.Colored(r.first, r.class) .. surname)
 	row.bar:SetValue((m.r and m.m and m.m > 0) and m.r / m.m or 0)
 	row.skill:SetText(("%s/%s"):format(m.r and tostring(m.r) or L.UNKNOWN, m.m and tostring(m.m) or L.UNKNOWN))

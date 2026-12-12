@@ -351,7 +351,7 @@ function Character.Refresh()
 	local g = ns.GuildDB()
 	local d = Character.Data(g, key)
 	local now = ns.Now()
-	local surname = row.surname ~= "" and (" |cff9d9d9d" .. row.surname .. "|r") or ""
+	local surname = row.surname ~= "" and (" |cffb0b0b0" .. row.surname .. "|r") or ""
 	page.name:SetText(UI.Colored(row.first, row.class) .. surname)
 	local summary = Character.Summary(row, d)
 	local alts = 0

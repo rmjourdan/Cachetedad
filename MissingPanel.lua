@@ -9,13 +9,19 @@ local UI, Missing = ns.UI, ns.Missing
 local list, srcBtn, hiddenBtn, status, empty, search, headers
 local chips = {}
 local query = ""
--- name (with the item icon in front), needs, source, where, trade, guild; then the Go button
-local COLS = { { "name", 206 }, { "info", 112 }, { "type", 66 }, { "where", 168 }, { "trade", 40 }, { "guild", 104 } }
+-- name (with the item icon in front), needs, source, where, trade, guild; then the Go button.
+-- Guild gives its width to Where while nobody in the guild has any recipe of the visible list.
+local COLS = { { key = "name", w = 190 }, { key = "info", w = 96 }, { key = "type", w = 58 },
+	{ key = "where", w = 200 }, { key = "trade", w = 44 }, { key = "guild", w = 108 } }
+local WHERE_W, GUILD_W, GO_X = 200, 108, 6 + 696
+local layout = 0   -- bumped when the column widths change; rows re-place their cells then
 local TYPE_LABEL = {
 	trainer = L.SRC_TRAINER, vendor = L.SRC_VENDOR, quest = L.SRC_QUEST, drop = L.SRC_DROP,
 	object = L.SRC_OBJECT, craft = L.SRC_CRAFT, other = L.SRC_OTHER, unknown = L.SRC_UNKNOWN,
 }
-local RED, GREY, WHITE = "|cffff4040", "|cff9d9d9d", "|cffe6e6e6"
+-- Every colour reads on the striped and the hovered row: red and the greys stay above 0.69 lightness.
+local RED, GREY, WHITE, DIM = "|cffff5a5a", "|cffb0b0b0", "|cffe6e6e6", "|cffc0c0c0"
+local DASH, MARK = "|cff808080-|r", " |cffffd100*|r"
 local TOGGLE_OPEN, TOGGLE_CLOSED = "Interface\\Buttons\\UI-MinusButton-Up", "Interface\\Buttons\\UI-PlusButton-Up"
 local TRADE_YES, TRADE_NO = "Interface\\RaidFrame\\ReadyCheck-Ready", "Interface\\RaidFrame\\ReadyCheck-NotReady"
 local BAR = "Interface\\TargetingFrame\\UI-StatusBar"
@@ -79,8 +85,6 @@ end
 -- What it asks, coloured: red what this character does not meet yet, grey the hints.
 local function infoText(e, rank)
 	local parts = {}
-	if e.hidden == "variant" then parts[#parts + 1] = GREY .. L.VARIANT .. "|r" end
-	if e.twin then parts[#parts + 1] = GREY .. L.TWIN .. "|r" end
 	if e.hidden == "unavailable" and not e.why then parts[#parts + 1] = RED .. L.NOT_FOR_YOU .. "|r" end
 	if e.reqSkill then
 		parts[#parts + 1] = ((rank and rank >= e.reqSkill) and WHITE or RED) .. L.REQ_SKILL:format(e.reqSkill) .. "|r"
@@ -98,19 +102,20 @@ end
 -- Profession chips: icon, name, skill and a skill bar; the selected one has a gold border.
 ---------------------------------------------------------------------------
 local function chip(panel, i)
-	local b = UI.Button(panel, "", 168, function(self)
+	-- the name and the skill share the top line, the bar has the bottom one to itself
+	local b = UI.Button(panel, "", 180, function(self)
 		if self.prof then state().prof = self.prof; changed() end
 	end)
 	b:SetHeight(30)
-	b:SetPoint("TOPLEFT", panel:GetParent(), "TOPLEFT", 70 + (i - 1) * 172, -30)
-	local fs = b.GetFontString and b:GetFontString()
-	if fs then fs:ClearAllPoints(); fs:SetPoint("TOPLEFT", b, "TOPLEFT", 30, -6); fs:SetJustifyH("LEFT") end
+	b:SetPoint("TOPLEFT", panel:GetParent(), "TOPLEFT", 70 + (i - 1) * 184, -30)
 	b.icon = b:CreateTexture(nil, "ARTWORK")
 	b.icon:SetSize(20, 20)
 	b.icon:SetPoint("LEFT", b, "LEFT", 6, 0)
 	b.icon:SetTexCoord(0.07, 0.93, 0.07, 0.93)
-	b.skill = UI.Text(b, "GameFontHighlightSmall", "RIGHT", 60)
-	b.skill:SetPoint("TOPRIGHT", b, "TOPRIGHT", -8, -6)
+	b.skill = UI.Text(b, "GameFontHighlightSmall", "RIGHT", 52)
+	b.skill:SetPoint("TOPRIGHT", b, "TOPRIGHT", -8, -5)
+	b.label = UI.Text(b, "GameFontNormalSmall", "LEFT", 180 - 30 - 8 - 52 - 4)
+	b.label:SetPoint("TOPLEFT", b, "TOPLEFT", 30, -5)
 	b.bar = CreateFrame("StatusBar", nil, b)
 	b.bar:SetHeight(3)
 	b.bar:SetPoint("BOTTOMLEFT", b, "BOTTOMLEFT", 30, 6)
@@ -130,7 +135,7 @@ local function fillChips(selected)
 		local p = profs[i] and rankOf(profs[i])
 		b:SetShown(profs[i] ~= nil or i == 1)
 		b.prof = profs[i]
-		b:SetText(profs[i] or L.NO_PROFESSION)
+		b.label:SetText(profs[i] or L.NO_PROFESSION)
 		b.icon:SetTexture(p and p.ic or "Interface\\Icons\\INV_Misc_QuestionMark")
 		b.skill:SetText(p and ("%d/%d"):format(p.r or 0, p.m or 0) or "")
 		b.bar:SetValue((p and p.r and p.m and p.m > 0) and p.r / p.m or 0)
@@ -170,6 +175,15 @@ local function refresh(_, f)
 	local shown = Missing.Filter(found, st.source, true)
 	Missing.Group(shown, names)
 	Missing.Sort(shown, recipeName, st.sort, st.desc)
+	local guild = false
+	for _, e in ipairs(shown) do if e.crafters[1] or e.holders[1] then guild = true; break end end
+	local gw = guild and GUILD_W or 0
+	if COLS[6].w ~= gw then
+		COLS[6].w, COLS[4].w = gw, WHERE_W + GUILD_W - gw
+		headers.cols[6].w, headers.cols[4].w = COLS[6].w, COLS[4].w
+		headers.Relayout()
+		layout = layout + 1
+	end
 	local closed = st.prof and st.closed[st.prof] or {}
 	list:SetData(Missing.Rows(shown, closed, query ~= ""), st.reset)
 	st.reset = nil
@@ -178,21 +192,26 @@ local function refresh(_, f)
 	srcBtn:SetText((st.source and TYPE_LABEL[st.source] or L.SRC_ALL) .. (" (%d)"):format(n or 0))
 	hiddenBtn:SetText(st.hidden and L.HIDE_HIDDEN or L.SHOW_HIDDEN:format(variants + unavailable))
 	if st.hidden then hiddenBtn:LockHighlight() else hiddenBtn:UnlockHighlight() end
-	local text
+	-- one short line; the detail waits in the status tooltip (UI.missing.statusLines)
+	local text, lines, hidden = "", {}, variants + unavailable
 	if not st.prof then text = L.NO_PROFESSION
-	elseif from == nil then text = L.MISSING_NO_DATA
-	else
-		text = L.MISSING_COUNT:format(total, from == "client" and L.FROM_CLIENT or L.FROM_POLESTAR)
-		if variants + unavailable > 0 then text = text .. " " .. L.MISSING_HIDDEN:format(variants + unavailable, variants, unavailable) end
+	elseif from ~= nil then
+		text = hidden > 0 and L.MISSING_SHORT_HIDDEN:format(total, hidden) or L.MISSING_SHORT:format(total)
+		lines[#lines + 1] = L.MISSING_COUNT:format(total, from == "client" and L.FROM_CLIENT or L.FROM_POLESTAR)
+		if hidden > 0 then lines[#lines + 1] = L.MISSING_HIDDEN:format(hidden, variants, unavailable) end
 	end
 	-- Polestar is read a few recipes at a time; the rest on the next refresh
 	if pending > 0 then
-		text = text .. " " .. L.POLESTAR_READING:format(pending)
+		text = text .. "..."
+		lines[#lines + 1] = L.POLESTAR_READING:format(pending)
 		ns.Debounce("missing-polestar", 0.1, UI.Refresh)
 	end
-	if not Missing.Polestar() then text = text .. "  |cff9d9d9d" .. L.POLESTAR_HINT .. "|r" end
+	if not Missing.Polestar() then lines[#lines + 1] = L.POLESTAR_HINT end
+	if from ~= nil then lines[#lines + 1] = L.UNKNOWN_TIP end
 	status:SetText(text)
-	empty:SetText((#shown == 0 and from ~= nil) and (query ~= "" and L.MISSING_SEARCH_NONE or L.MISSING_NONE) or "")
+	UI.missing.statusLines = lines
+	local none = query ~= "" and L.MISSING_SEARCH_NONE or L.MISSING_NONE
+	empty:SetText((st.prof and from == nil) and L.MISSING_NO_DATA or (#shown == 0 and from ~= nil) and none or "")
 	f.footer:SetText(L.MISSING_FOOTER)
 end
 
@@ -220,19 +239,13 @@ local function buildRow(parent)
 	row.icon:SetPoint("LEFT", row, "LEFT", 4, 0)
 	row.icon:SetTexCoord(0.07, 0.93, 0.07, 0.93)
 	row.cells = {}
-	local x = 6
 	for _, col in ipairs(COLS) do
-		if col[1] == "trade" then
+		if col.key == "trade" then
 			row.trade = row:CreateTexture(nil, "ARTWORK")
 			row.trade:SetSize(14, 14)
-			row.trade:SetPoint("LEFT", row, "LEFT", x + 10, 0)
 		else
-			local t = UI.Text(row, col[1] == "type" and "GameFontNormalSmall" or "GameFontHighlightSmall", "LEFT",
-				col[2] - 4 - (col[1] == "name" and 20 or 0))
-			t:SetPoint("LEFT", row, "LEFT", x + (col[1] == "name" and 20 or 0), 0)
-			row.cells[col[1]] = t
+			row.cells[col.key] = UI.Text(row, col.key == "type" and "GameFontNormalSmall" or "GameFontHighlightSmall", "LEFT")
 		end
-		x = x + col[2]
 	end
 	row.toggle = row:CreateTexture(nil, "ARTWORK")
 	row.toggle:SetSize(14, 14)
@@ -244,7 +257,7 @@ local function buildRow(parent)
 		if e and Missing.Travel(e, recipeName(e)) then UI.Sound("IG_MAINMENU_OPTION_CHECKBOX_ON") end
 	end)
 	row.go:SetHeight(16)
-	row.go:SetPoint("LEFT", row, "LEFT", x, 0)
+	row.go:SetPoint("LEFT", row, "LEFT", GO_X, 0)
 	row:SetScript("OnClick", function(self)
 		local r = self.item
 		if not r then return end
@@ -265,7 +278,13 @@ local function buildRow(parent)
 		if e.recipeItem then GameTooltip:SetItemByID(e.recipeItem)
 		elseif e.i then GameTooltip:SetItemByID(e.i)
 		elseif GameTooltip.SetSpellByID then GameTooltip:SetSpellByID(e.s) end
-		if e.where then GameTooltip:AddLine(e.where, 1, 1, 1, true) end
+		-- the cells cut long text: the tooltip always has it whole
+		if e.twin then GameTooltip:AddLine("* " .. L.TWIN, 1, 0.82, 0, true) end
+		if e.hidden == "variant" then GameTooltip:AddLine("* " .. L.VARIANT, 1, 0.82, 0, true) end
+		local prof = rankOf(state().prof or "")
+		local info = infoText(e, prof and prof.r)
+		if info ~= "" then GameTooltip:AddLine(L.COL_INFO .. ": " .. info, 1, 0.82, 0, true) end
+		GameTooltip:AddLine(L.COL_WHERE .. ": " .. WHITE .. (e.where or "-") .. "|r", 1, 0.82, 0, true)
 		for _, key in ipairs(e.crafters) do GameTooltip:AddLine(L.CAN_CRAFT:format(UI.NameOf(key)), 0.4, 1, 0.4) end
 		for _, key in ipairs(e.holders) do GameTooltip:AddLine(L.HAS_RECIPE:format(UI.NameOf(key)), 0.4, 1, 0.4) end
 		if e.crafters[1] or e.holders[1] then GameTooltip:AddLine(L.CLICK_WHISPER, 0.4, 0.8, 1) end
@@ -275,30 +294,52 @@ local function buildRow(parent)
 	return row
 end
 
+-- Place the cells for the current column widths (a hidden column has w = 0).
+local function placeCells(row)
+	local x = 6
+	for _, col in ipairs(COLS) do
+		if col.key == "trade" then
+			row.trade:ClearAllPoints()
+			row.trade:SetPoint("LEFT", row, "LEFT", x + 12, 0)
+		else
+			local t, pad = row.cells[col.key], col.key == "name" and 20 or 0
+			t:ClearAllPoints()
+			t:SetPoint("LEFT", row, "LEFT", x + pad, 0)
+			t:SetWidth(math.max(col.w - 4 - pad, 1))
+		end
+		x = x + col.w
+	end
+	row.layout = layout
+end
+
 local function fillRow(row, e)
+	if row.layout ~= layout then placeCells(row) end
 	local group = e.kind == "group"
 	row.band:SetShown(group)
 	row.toggle:SetShown(group)
 	row.head:SetShown(group)
 	row.icon:SetShown(not group)
-	for _, c in pairs(row.cells) do c:SetShown(not group) end
+	for _, col in ipairs(COLS) do
+		if row.cells[col.key] then row.cells[col.key]:SetShown(not group and col.w > 0) end
+	end
 	if group then
 		row.trade:Hide()
 		row.go:Hide()
 		row.toggle:SetTexture(e.open and TOGGLE_OPEN or TOGGLE_CLOSED)
-		row.head:SetText(("%s |cff9d9d9d(%d)|r"):format(e.label, e.count))
+		row.head:SetText(("%s %s(%d)|r"):format(e.label, GREY, e.count))
 		return
 	end
 	local c = row.cells
 	local name = recipeName(e) or ("|cff808080spell:" .. e.s .. "|r")
 	local hex = e.learnable and qualityHex(e.i)
-	c.name:SetText(e.learnable and (hex and ("|c" .. hex .. name .. "|r") or name) or (GREY .. name .. "|r"))
+	c.name:SetText((e.learnable and (hex and ("|c" .. hex .. name .. "|r") or name) or (DIM .. name .. "|r"))
+		.. ((e.twin or e.hidden == "variant") and MARK or ""))
 	row.icon:SetTexture(icon(e))
 	row.icon:SetDesaturated(not e.learnable)
 	local prof = rankOf(state().prof or "")
 	c.info:SetText(infoText(e, prof and prof.r))
-	c.type:SetText(TYPE_LABEL[e.type] or "")
-	c.where:SetText(e.where or L.SRC_UNKNOWN)
+	c.type:SetText((e.type and e.type ~= "unknown" and TYPE_LABEL[e.type]) or DASH)
+	c.where:SetText(e.where or DASH)
 	row.trade:SetShown(e.tradeable ~= nil)
 	row.trade:SetTexture(e.tradeable and TRADE_YES or TRADE_NO)
 	c.guild:SetText(guildText(e))
@@ -313,9 +354,20 @@ end
 local function build(panel, f)
 	UI.missing = {}
 	for i = 1, 2 do chips[i] = chip(panel, i) end   -- primary professions only (two at most)
-	status = UI.Text(panel, "GameFontNormalSmall", "LEFT", 360)
-	status:SetWordWrap(true)
-	status:SetPoint("TOPLEFT", f, "TOPLEFT", 418, -32)
+	status = UI.Text(panel, "GameFontNormalSmall", "LEFT", 310)
+	status:SetWordWrap(false)
+	status:SetPoint("TOPLEFT", f, "TOPLEFT", 446, -40)
+	local tip = CreateFrame("Frame", nil, panel)
+	tip:SetAllPoints(status)
+	tip:EnableMouse(true)
+	tip:SetScript("OnEnter", function(self)
+		local lines = UI.missing.statusLines
+		if not lines or #lines == 0 then return end
+		GameTooltip:SetOwner(self, "ANCHOR_BOTTOMLEFT")
+		for _, line in ipairs(lines) do GameTooltip:AddLine(line, 1, 1, 1, true) end
+		GameTooltip:Show()
+	end)
+	tip:SetScript("OnLeave", function() GameTooltip:Hide() end)
 
 	search = UI.SearchBox(panel, "CachetedadMissingSearch", 200, function(text)
 		if text ~= query then query = text; changed() end
@@ -336,7 +388,7 @@ local function build(panel, f)
 
 	local labels = { name = L.COL_RECIPE, info = L.COL_INFO, type = L.COL_SOURCE, where = L.COL_WHERE, trade = L.COL_TRADE, guild = L.COL_GUILD }
 	local cols = {}
-	for i, col in ipairs(COLS) do cols[i] = { key = col[1], label = labels[col[1]], w = col[2], sort = col[1] ~= "trade" } end
+	for i, col in ipairs(COLS) do cols[i] = { key = col.key, label = labels[col.key], w = col.w, sort = col.key ~= "trade" } end
 	headers = UI.Headers(panel, f.Inset, 10, -4, cols, {
 		get = function() return state().sort, state().desc end,
 		set = function(key)

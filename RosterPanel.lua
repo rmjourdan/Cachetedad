@@ -11,9 +11,9 @@ local allRows = {}
 
 local COLS = {
 	{ key = "name", label = L.COL_CHAR, w = 165 },
-	{ key = "rank", label = L.COL_RANK, w = 100 },
+	{ key = "rank", label = L.COL_RANK, w = 96 },
 	{ key = "spec", label = L.COL_SPEC, w = 95 },
-	{ key = "level", label = L.COL_LEVEL, w = 30, justify = "CENTER" },
+	{ key = "level", label = L.COL_LEVEL, w = 34, justify = "CENTER" },
 	{ key = "ilvl", label = L.COL_ILVL, w = 42, justify = "CENTER" },
 	{ key = "prof", label = L.COL_PROFS, w = 150 },
 	{ key = "data", label = L.COL_DATA, w = 46, justify = "CENTER" },
@@ -158,7 +158,7 @@ end
 local function fillRow(row, d)
 	local now = ns.Now()
 	local cells = row.cells
-	local surname = d.surname ~= "" and (" |cff9d9d9d" .. d.surname .. "|r") or ""
+	local surname = d.surname ~= "" and (" |cffb0b0b0" .. d.surname .. "|r") or ""
 	cells.name:SetText(UI.Colored(d.first, d.class) .. surname)
 	cells.rank:SetText(d.main and L.ALT_OF:format(d.mainName or "?") or (d.rank or ""))
 	cells.spec:SetText(d.spec or (d.hasAddon and "" or L.UNKNOWN))
