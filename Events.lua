@@ -185,6 +185,7 @@ end
 -- earlier this session was lower). Stored as SEEN with their key; several watchers may report
 -- the same one, and the earliest time wins.
 local watched
+ns.On("HMD_GUILD", function() watched = nil end)   -- levels read in another guild compare to nothing here
 ns.On("HMD_ROSTER", function()
 	local g = ns.GuildDB()
 	if not (g and ns.me) then return end

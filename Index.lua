@@ -289,7 +289,13 @@ function Index.Search(q, names, online)
 	return out, missing
 end
 
--- Keep the index in step with the records.
+-- Keep the index in step with the records: after a guild change it holds the new guild's records
+-- (none while there is no guild), never the old one's.
+ns.On("HMD_GUILD", function(_, was)
+	if not was then return end   -- the first read at login: HMD_READY builds it
+	local g = ns.GuildDB()
+	Index.Rebuild(g and g.recs or { i = {}, r = {} })
+end)
 ns.On("HMD_READY", function()
 	local g = ns.GuildDB()
 	if g then Index.Rebuild(g.recs) end

@@ -171,6 +171,14 @@ function Net.GateReport()
 			d.rejected or 0, rej, d.throttled or 0)
 end
 
+-- Everything queued was meant for the guild we were in: a guild change drops it, also a message
+-- half sent (peers expire its parts).
+ns.On("HMD_GUILD", function()
+	if queue[1] then ns.Count("droppedGuild", #queue) end
+	queue = {}
+	stop()
+end)
+
 -- Resume as soon as a holding state ends (the ticker also retries on its own).
 for _, ev in ipairs({ "PLAYER_REGEN_ENABLED", "ENCOUNTER_END", "PLAYER_ENTERING_WORLD", "ADDON_RESTRICTION_STATE_CHANGED" }) do
 	ns.On(ev, function() if queue[1] then start(); Net.Pump() end end)

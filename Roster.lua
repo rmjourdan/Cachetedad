@@ -152,6 +152,11 @@ function Roster.IsOnline(key)
 	return Roster.online ~= nil and Roster.online[key] == true
 end
 
+-- The old guild's members are not the new guild's: forget them until the next roster read.
+ns.On("HMD_GUILD", function(_, was)
+	if was then Roster.members, Roster.online = {}, {} end
+end)
+
 ns.On("GUILD_ROSTER_UPDATE", function()
 	ns.Debounce("rosterRead", 0.5, function()
 		Roster.members = Roster.ReadNative()

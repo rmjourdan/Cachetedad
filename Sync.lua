@@ -267,6 +267,13 @@ ns.On("HMD_PART", function(sender, raw, text)
 	else ns.Count("rejected.type") end
 end)
 
+-- A guild change: relays waiting for the old guild never go (their timers find nothing pending)
+-- and parts of a message from the old guild are not joined to the new one's.
+ns.On("HMD_GUILD", function()
+	pending = {}
+	assembler = ns.Wire.NewAssembler()
+end)
+
 -- First hello a few seconds after the guild and our own key are known (Roster sets ns.ready),
 -- then every 15 minutes.
 ns.On("HMD_READY", function()

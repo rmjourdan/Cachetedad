@@ -52,11 +52,12 @@ function UI.AddPanel(key, label, build, refresh, lines)
 	order[#order + 1] = key
 end
 
+local function title() return L.TITLE .. (ns.guildName and (" - " .. ns.guildName) or "") end
+
 local function createFrame()
 	local F = ns.Widgets
 	ns.db.settings.window = ns.db.settings.window or {}
-	local f = F.Window("CachetedadFrame", L.TITLE .. (ns.guildName and (" - " .. ns.guildName) or ""), ns.Theme.ART.portrait,
-		ns.db.settings.window)
+	local f = F.Window("CachetedadFrame", title(), ns.Theme.ART.portrait, ns.db.settings.window)
 	local labels = {}
 	for i, key in ipairs(order) do labels[i] = panels[key].label end
 	f.tabs = F.Tabs(f, labels, function(i)
@@ -122,5 +123,12 @@ local function refreshSoon()
 end
 ns.On("HMD_ROSTER", refreshSoon)
 ns.On("HMD_RECORD", refreshSoon)
+-- A guild change: the title names the new guild; without a guild the window closes (it opens
+-- only in a guild).
+ns.On("HMD_GUILD", function(gk)
+	if not frame then return end
+	ns.Widgets.Title(frame, title())
+	if not gk then frame:Hide() else refreshSoon() end
+end)
 
 ns.commands[""] = function() UI.Toggle() end

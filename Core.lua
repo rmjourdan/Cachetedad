@@ -212,20 +212,27 @@ function ns.GuildDB(gk)
 	return g
 end
 
--- Reads the guild name; fires HMD_GUILD(guildKey) when it becomes known or changes.
+-- Reads the guild name; fires HMD_GUILD(guildKey, previousKey) when it becomes known or changes.
+-- A change from one guild (leaving, or a new one without a reload) ends readiness: the listeners
+-- drop what was held for the old guild (send queue, relays, partial messages, the live index) and
+-- the next roster that names us starts a new ready cycle. The old guild's saved data stays.
 function ns.RefreshGuild()
 	ns.guildChecked = true
 	local name
-	if ns.Call(_G.IsInGuild) then name = ns.Clean(ns.Call(_G.GetGuildInfo, "player")) end
+	local inGuild = ns.Call(_G.IsInGuild)
+	if inGuild then name = ns.Clean(ns.Call(_G.GetGuildInfo, "player")) end
 	local gk
 	if type(name) == "string" and name ~= "" then
 		local realm = ns.Clean(ns.Call(_G.GetNormalizedRealmName)) or ""
 		gk = name:lower() .. "@" .. tostring(realm):lower()
-		ns.guildName = name
+	elseif inGuild and ns.guildKey then
+		return ns.guildKey   -- still in a guild whose name cannot be read this moment: no change
 	end
 	if gk ~= ns.guildKey then
-		ns.guildKey = gk
-		ns.Fire("HMD_GUILD", gk)
+		local was = ns.guildKey
+		ns.guildKey, ns.guildName = gk, gk and name or nil
+		if was then ns.ready = false end
+		ns.Fire("HMD_GUILD", gk, was)
 	end
 	return gk
 end
