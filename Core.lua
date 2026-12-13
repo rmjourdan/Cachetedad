@@ -24,6 +24,7 @@ local function onError(err)
 	return err
 end
 local XARGS = select(2, xpcall(function(v) return v end, onError, true)) == true
+ns.XARGS = XARGS   -- shown by /kht diag
 -- ponytail: without xpcall arguments the closure is the caller, so a client API refusing inside
 -- ns.Call would carry Core.lua's place and be listed; every WoW client so far passes them.
 function ns.Protect(fn, ...)
@@ -122,7 +123,7 @@ function ns.Fire(event, ...)
 			-- that this one is already recorded
 			local eh = _G.geterrorhandler and _G.geterrorhandler()
 			if eh then
-				ns.handing = err
+				ns.handing = true
 				pcall(eh, err)
 				ns.handing = nil
 			end

@@ -17,9 +17,10 @@ E.GAP = 60              -- seconds between two summaries
 E.SESSION_CAP = 5       -- summaries one session sends
 E.NOTICE_CAP = 5        -- chat lines for guildmates' reports per session
 local MAX_MSG, MAX_STACK, MAX_LOCALS, WIRE_MSG = 300, 2500, 1500, 100
--- debugstack / debuglocals level of the failing code, counted from inside capture(): pcall,
--- capture, pcall, E.Capture, the handler that called it, then the place of the error.
-local LEVEL = 6
+-- How far up the stack capture() looks for the failing code. Between our handler and it sit the
+-- client's own frames, other addons' links in the handler chain and their tail calls (the client
+-- logged twelve of those for one error), so the level is found by the error's place, never fixed.
+local MAX_LEVEL = 60
 
 local pending = {}      -- errors caught before the saved variables load
 local busy = false
@@ -108,7 +109,7 @@ local function pump()
 	ns.After(wait, function()
 		sending = false
 		local e = table.remove(outbox, 1)
-		if e and ns.Sync then
+		if e and ns.Sync and ns.guildKey then   -- no guild, no summary (and no send queue left ticking)
 			lastSend = now()
 			ns.Sync.Broadcast("err:" .. e.k, E.Summary(e))
 		end
@@ -125,6 +126,13 @@ local function queueSummary(e)
 	pump()
 end
 
+-- debugstack / debuglocals as text, or nil (missing, refusing or secret).
+local function readable(fn, ...)
+	local ok, v = pcall(fn, ...)
+	if ok and type(v) == "string" and v ~= "" and not ns.IsSecret(v) then return v end
+	return nil
+end
+
 local function capture(msg, placedOnly)
 	if type(msg) ~= "string" or ns.IsSecret(msg) then return end
 	local stack
@@ -133,8 +141,7 @@ local function capture(msg, placedOnly)
 		-- another addon's place: not ours. A guard's error without a place is a client API
 		-- refusing (the guard itself is the first frame of ours on the stack): not ours either.
 		if placedOnly or msg:find("^[^%s%[%]]-%.lua:%d+:") then return end
-		local ok, st = pcall(_G.debugstack, LEVEL, 20, 10)
-		stack = ok and type(st) == "string" and not ns.IsSecret(st) and st or nil
+		stack = readable(_G.debugstack, 2, 30, 10)
 		file, line, text = E.Parse(msg, stack)
 		if not file then return end
 	end
@@ -147,15 +154,19 @@ local function capture(msg, placedOnly)
 	if e then
 		e.n, e.at = e.n + 1, at
 	else
-		if not stack then
-			local ok, st = pcall(_G.debugstack, LEVEL, 20, 10)
-			stack = ok and type(st) == "string" and not ns.IsSecret(st) and st or nil
+		-- the failing frame is the first one at the error's place: the stack starts there and the
+		-- locals are that frame's; not found, the stack stays as it is and no locals are kept
+		local want, lo = "Cachetedad[/\\]" .. (file:gsub("%.", "%%.")) .. "%]?:" .. line .. ":", nil
+		for lv = 2, MAX_LEVEL do
+			local top = readable(_G.debugstack, lv, 1, 0)
+			if not top then break end
+			if top:match("^[^\n]*"):find(want) then
+				stack = readable(_G.debugstack, lv, 20, 10)
+				lo = readable(_G.debuglocals, lv)
+				break
+			end
 		end
-		local lo
-		for lv = LEVEL, LEVEL + 1 do
-			local ok, v = pcall(_G.debuglocals, lv)
-			if ok and type(v) == "string" and v ~= "" and not ns.IsSecret(v) then lo = v; break end
-		end
+		stack = stack or readable(_G.debugstack, 2, 30, 10)
 		e = { k = k, v = ns.VERSION, f = file, l = line, m = text, n = 1, at = at, first = at,
 			st = stack and stack:sub(1, MAX_STACK) or "", lo = lo and lo:sub(1, MAX_LOCALS) or nil }
 		table.insert(list, 1, e)
@@ -182,7 +193,7 @@ end
 
 -- Our link in the client's error handler chain: record, then hand the same arguments on.
 local function handler(msg, ...)
-	if not (ns.handing ~= nil and rawequal(msg, ns.handing)) then E.Capture(msg) end
+	if not ns.handing then E.Capture(msg) end
 	return prev(msg, ...)
 end
 
@@ -335,7 +346,8 @@ function E.PeerText(r)
 end
 
 function E.Status()
-	return ("errors own=%d received=%d sent=%d handler=%s"):format(#own(), #E.Reports(), sentCount, E.hooked and "chained" or "not chained")
+	return ("errors own=%d received=%d sent=%d handler=%s xpcallArgs=%s"):format(#own(), #E.Reports(), sentCount,
+		E.hooked and "chained" or "not chained", ns.XARGS and "yes" or "no")
 end
 
 -- /kht errors test: a deliberate, labelled error through the real path. It is raised from a
