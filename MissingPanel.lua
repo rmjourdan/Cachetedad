@@ -22,7 +22,7 @@ local TYPE_LABEL = {
 	trainer = L.SRC_TRAINER, vendor = L.SRC_VENDOR, quest = L.SRC_QUEST, drop = L.SRC_DROP,
 	object = L.SRC_OBJECT, craft = L.SRC_CRAFT, other = L.SRC_OTHER, unknown = L.SRC_UNKNOWN,
 }
-local DASH, MARK = Theme.Paint("-", "quiet"), Theme.Paint("*", "dim") .. " "   -- the mark leads, so a cut name keeps it; the accent is only for what is selected
+local MARK = Theme.Paint("*", "dim") .. " "   -- the mark leads, so a cut name keeps it; the accent is only for what is selected
 
 local fallback = {}
 local function state()
@@ -77,13 +77,18 @@ local function rankOf(prof)
 	for _, p in ipairs(ns.Collect.Professions()) do if p.n == prof then return p end end
 end
 
--- What it asks, coloured: red what this character does not meet yet, grey the hints.
+-- What it asks, coloured: red what this character does not meet yet, grey the hints. The skill it
+-- needs comes from Polestar's recipe item; without one it is not known (the quiet "?"), and the
+-- client's grey level, when there is one, follows as a hint: it is not a requirement.
 local function infoText(e, rank)
 	local parts = {}
 	if e.hidden == "unavailable" and not e.why then parts[#parts + 1] = Theme.Paint(L.NOT_FOR_YOU, "bad") end
 	if e.reqSkill then
 		parts[#parts + 1] = Theme.Paint(L.REQ_SKILL:format(e.reqSkill), (rank and rank >= e.reqSkill) and "soft" or "bad")
-	elseif e.trivial then parts[#parts + 1] = Theme.Paint(L.TRIVIAL_AT:format(e.trivial), "dim") end
+	else
+		parts[#parts + 1] = F.Unknown()
+		if e.trivial then parts[#parts + 1] = Theme.Paint(L.TRIVIAL_AT:format(e.trivial), "dim") end
+	end
 	if e.why then parts[#parts + 1] = Theme.Paint(e.why, e.available == false and "bad" or "soft") end
 	return table.concat(parts, ", ")
 end
@@ -206,7 +211,7 @@ local function recipeTip(self)
 	local prof = rankOf(state().prof or "")
 	local info = infoText(e, prof and prof.r)
 	if info ~= "" then F.TipLine(L.COL_INFO .. ": " .. info, "accent", true) end
-	F.TipLine(L.COL_WHERE .. ": " .. Theme.Paint(e.where or "-", "soft"), "accent", true)
+	F.TipLine(L.COL_WHERE .. ": " .. (e.where and Theme.Paint(e.where, "soft") or F.Unknown()), "accent", true)
 	for _, key in ipairs(e.crafters) do F.TipLine(L.CAN_CRAFT:format(UI.NameOf(key)), "good") end
 	for _, key in ipairs(e.holders) do F.TipLine(L.HAS_RECIPE:format(UI.NameOf(key)), "good") end
 	if e.crafters[1] or e.holders[1] then F.TipLine(L.CLICK_WHISPER, "hint") end
@@ -222,6 +227,8 @@ local function buildRow(parent)
 	for _, col in ipairs(COLS) do
 		if col.key == "trade" then
 			row.trade = F.NewIcon(row, 14)
+			row.tradeUnknown = F.Text(row, "data", "LEFT", 14)
+			row.tradeUnknown:SetText(F.Unknown())
 		else
 			row.cells[col.key] = F.Text(row, col.key == "type" and "label" or "data", "LEFT")
 		end
@@ -255,6 +262,8 @@ local function placeCells(row)
 		if col.key == "trade" then
 			row.trade:ClearAllPoints()
 			row.trade:SetPoint("LEFT", row, "LEFT", x + 12, 0)
+			row.tradeUnknown:ClearAllPoints()
+			row.tradeUnknown:SetPoint("LEFT", row, "LEFT", x + 16, 0)
 		else
 			local t, pad = row.cells[col.key], col.key == "name" and 20 or 0
 			t:ClearAllPoints()
@@ -272,6 +281,7 @@ function RENDER.group(row, e)
 	if row.layout ~= layout then placeCells(row) end
 	row.icon:Hide()
 	row.trade:Hide()
+	row.tradeUnknown:Hide()
 	row.go:Hide()
 	for _, cell in pairs(row.cells) do cell:Hide() end
 	F.ShowGroup(row, true, e.open, e.label, e.count, SIZE.pad)
@@ -292,10 +302,13 @@ function RENDER.row(row, e)
 	row.icon:SetDesaturated(not e.learnable)
 	local prof = rankOf(state().prof or "")
 	c.info:SetText(infoText(e, prof and prof.r))
-	c.type:SetText((e.type and e.type ~= "unknown" and TYPE_LABEL[e.type]) or DASH)
-	c.where:SetText(e.where or DASH)
+	c.type:SetText((e.type and e.type ~= "unknown" and TYPE_LABEL[e.type]) or F.Unknown())
+	c.where:SetText(e.where or F.Unknown())
+	-- trade: a check or a cross from the recipe item's bind type; "?" when that is not known (no
+	-- recipe item, or the client has not loaded it); nothing for a trainer recipe with no item
 	row.trade:SetShown(e.tradeable ~= nil)
 	row.trade:SetTexture(e.tradeable and ART.reached or ART.notReady)
+	row.tradeUnknown:SetShown(e.tradeable == nil and (e.recipeItem ~= nil or e.type ~= "trainer"))
 	c.guild:SetText(guildText(e))
 	row.go:SetShown(Missing.CanTravel() and e.map ~= nil)
 	wantItem(e.recipeItem)

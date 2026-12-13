@@ -53,7 +53,7 @@ local function refresh(_, f)
 	profBtn:SetText(filter.prof or L.ALL_PROFS)
 	modeChips.Select(filter.mode)
 	headers.Update()
-	f.footer:SetText(L.CLICK_ROW)
+	f.footer:SetText(ns.Character.Shown() and L.CHAR_FOOTER or L.CLICK_ROW)
 	ns.Character.Refresh()
 end
 
@@ -239,4 +239,5 @@ local function build(panel, f)
 		list = list, filter = filter, counts = counts }
 end
 
-UI.AddPanel("roster", L.TAB_ROSTER, build, refresh)
+-- The list uses both strip lines; the character page only its first (Back, previous / next).
+UI.AddPanel("roster", L.TAB_ROSTER, build, refresh, function() return ns.Character.Shown() and 1 or 2 end)

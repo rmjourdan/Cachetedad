@@ -185,16 +185,18 @@ end
 
 -- A thin bar (the status bar file on a dark bed), the progress colour unless a role is given.
 -- Values 0..1.
-function F.Bar(parent, w, h, role)
+-- bed: the colour of the empty track ("barBed" unless told; a bar on a box's dark floor needs
+-- a lighter one to show how much is left).
+function F.Bar(parent, w, h, role, bed)
 	local s = CreateFrame("StatusBar", nil, parent)
 	s:SetSize(w, h or 5)
 	s:SetStatusBarTexture(ART.bar)
 	s:SetMinMaxValues(0, 1)
 	s.role = role or "progress"
-	local bed = s:CreateTexture(nil, "BACKGROUND")
-	bed:SetAllPoints(s)
+	s.bed = s:CreateTexture(nil, "BACKGROUND")
+	s.bed:SetAllPoints(s)
 	Theme.OnRepaint(function()
-		bed:SetColorTexture(Theme.RGBA("barBed"))
+		s.bed:SetColorTexture(Theme.RGBA(bed or "barBed"))
 		if not s.custom then s:SetStatusBarColor(Theme.RGB(s.role)) end
 	end)
 	return s
@@ -601,8 +603,8 @@ function F.RowsIn(height, rowH) return math.floor(height / (rowH or SIZE.row)) e
 ---------------------------------------------------------------------------
 -- The window: one frame (ButtonFrameTemplate: portrait, title, close button, inset; else the basic
 -- template), everything inside it. .Inset is the body every list lives in, .strip the filter strip
--- above the body (two lines), .footer the line under the body. place: a table that keeps the
--- position (point, relative point, x, y) between sessions.
+-- above the body (one or two lines, F.StripLines), .footer the line under the body. place: a
+-- table that keeps the position (point, relative point, x, y) between sessions.
 ---------------------------------------------------------------------------
 function F.Window(name, title, portrait, place)
 	local ok, f = pcall(CreateFrame, "Frame", name, UIParent, "ButtonFrameTemplate")
@@ -640,16 +642,30 @@ function F.Window(name, title, portrait, place)
 		body = CreateFrame("Frame", nil, f)
 		f.Inset = body
 	end
-	body:ClearAllPoints()
-	body:SetPoint("TOPLEFT", f, "TOPLEFT", SIZE.bodyLeft, SIZE.bodyTop)
-	body:SetPoint("BOTTOMRIGHT", f, "BOTTOMRIGHT", SIZE.bodyRight, SIZE.bodyBottom)
 	f.strip = CreateFrame("Frame", nil, f)
 	f.strip:SetPoint("TOPLEFT", f, "TOPLEFT", SIZE.stripLeft, SIZE.stripTop)
 	f.strip:SetPoint("TOPRIGHT", f, "TOPRIGHT", SIZE.stripRight, SIZE.stripTop)
-	f.strip:SetHeight(SIZE.stripTop - SIZE.bodyTop)
+	F.StripLines(f, 2)
 	f.footer = F.Text(f, "caption", "LEFT", SIZE.windowW - 2 * SIZE.footerX)
 	f.footer:SetPoint("BOTTOMLEFT", f, "BOTTOMLEFT", SIZE.footerX, SIZE.footerY)
 	return f
+end
+
+-- The body's top under a strip of n lines (1 or 2): the strip is as tall as the controls it
+-- holds, then one pad (DESIGN: fixed vertical rhythm). F.BodyTop(2) == SIZE.bodyTop.
+function F.BodyTop(lines)
+	return SIZE.stripTop - (lines - 1) * SIZE.line - SIZE.labelRow - SIZE.control - SIZE.pad
+end
+
+-- How many strip lines the shown panel uses: the body moves up under them.
+function F.StripLines(f, lines)
+	if f.stripLines == lines then return end
+	f.stripLines = lines
+	local top = F.BodyTop(lines)
+	f.Inset:ClearAllPoints()
+	f.Inset:SetPoint("TOPLEFT", f, "TOPLEFT", SIZE.bodyLeft, top)
+	f.Inset:SetPoint("BOTTOMRIGHT", f, "BOTTOMRIGHT", SIZE.bodyRight, SIZE.bodyBottom)
+	f.strip:SetHeight(SIZE.stripTop - top)
 end
 
 -- Puts a control on line 1 or 2 of the window's strip (under that line's label row), x from its

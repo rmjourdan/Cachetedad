@@ -14,15 +14,17 @@ local ICONS = { level = ART.feedLevel, first = ART.feedFirst, firstProf = ART.fe
 local MAX_FEED = 300
 local GRID_ROWS, GRID_COLS = 14, 5
 
--- Layout of the grid views inside the body (780 x 388 in the 790 x 500 window).
+-- Layout inside the body: 780 wide; 388 tall for the feed (its strip has two lines: the count and
+-- the filter), 428 for the grids (one line: the view switch).
 local INSET_W = SIZE.windowW - SIZE.bodyLeft + SIZE.bodyRight
-local INSET_H = SIZE.windowH + SIZE.bodyTop - SIZE.bodyBottom
+local INSET_H = SIZE.windowH + F.BodyTop(2) - SIZE.bodyBottom
+local GRID_H = SIZE.windowH + F.BodyTop(1) - SIZE.bodyBottom
 local STRIP_H, HEADS_Y, ROWS_Y, LEGEND_H = 40, -54, -72, 24
 local LABEL_W = 152
 
 -- Row pitch for n grid rows: as tall as the room allows (taller rows on a small guild), 20 to 32.
 local function pitch(n)
-	local room = INSET_H + ROWS_Y - LEGEND_H
+	local room = GRID_H + ROWS_Y - LEGEND_H
 	return math.max(20, math.min(32, math.floor(room / math.max(n, 1))))
 end
 
@@ -142,7 +144,7 @@ local function buildGrid(parent)
 			cell.name = F.Text(cell, "data", "LEFT")
 			cell.sub = F.Text(cell, "data", "LEFT")
 			F.Tint(cell.sub, "dim")
-			cell.bar = F.Bar(cell, 24, 4)   -- beside the "leads at" text, so it never covers a line
+			cell.bar = F.Bar(cell, 24, 4, nil, "rimQuiet")   -- beside "leads at", so it never covers a line; a visible track
 			cell.bar:SetPoint("LEFT", cell.sub, "RIGHT", SIZE.gap, 0)
 			-- a long name is cut by the cell: the tooltip has it whole
 			F.HoverTip(cell, cellTooltip)
@@ -157,7 +159,10 @@ end
 local function placeGrid(inset, n, cols)
 	local p = pitch(n)
 	local w = math.floor((INSET_W - LABEL_W - 8) / cols)
-	grid.pitch, grid.twoLines = p, p >= 26
+	-- a leader's or a first's two lines only when both fit inside the cell's rim (3 px a side):
+	-- two lines of the data font (its size, scaled), 1 px apart
+	local _, size = Theme.Font("data"):GetFont()
+	grid.pitch, grid.twoLines = p, p - 3 >= 2 * (size or 10) + 7
 	for c = 1, GRID_COLS do
 		local h = grid.heads[c]
 		h:ClearAllPoints()
@@ -197,8 +202,8 @@ local function fillCell(cell, state, m, n)
 	cell.name:ClearAllPoints()
 	cell.sub:ClearAllPoints()
 	cell.sub:SetWidth(math.max(subW, 1))
-	if grid.twoLines and hasSub then
-		cell.name:SetPoint("TOPLEFT", cell, "TOPLEFT", x, -4)
+	if grid.twoLines and hasSub then   -- two lines centred on the cell's middle
+		cell.name:SetPoint("BOTTOMLEFT", cell, "LEFT", x, 1)
 		cell.name:SetWidth(math.max(w - x - 5, 1))
 		cell.sub:SetPoint("TOPLEFT", cell.name, "BOTTOMLEFT", 0, -1)
 		cell.sub:SetJustifyH("LEFT")
@@ -350,14 +355,16 @@ local function buildLegend(parent, inset)
 			key:SetText("-")
 			F.Tint(key, "quiet")
 		elseif i == 3 then
-			key = F.Bar(parent, 14, 4)
+			key = F.Bar(parent, 14, 4, nil, "rimQuiet")
 			key:SetValue(0.6)
 		else
 			key = F.NewIcon(parent, SIZE.mark)
 			key:SetTexture(i == 1 and ART.first or ART.reached)
 			if i == 2 then key:SetAlpha(0.6) end
 		end
-		key:SetPoint("BOTTOMLEFT", inset, "BOTTOMLEFT", x, 8)
+		-- every key centred on one line, so the texts beside them share a baseline whatever the
+		-- key's height (a 4 px bar, a 12 px icon)
+		key:SetPoint("LEFT", inset, "BOTTOMLEFT", x, 14)
 		local t = F.Text(parent, "data", "LEFT", 150)
 		F.Tint(t, "dim")
 		t:SetPoint("LEFT", key, "RIGHT", 5, 0)
@@ -431,10 +438,11 @@ local function build(panel, f)
 	UI.news = { list = list, kindBtn = kindBtn, counts = counts, empty = empty, grid = grid, modeBtns = chips.buttons,
 		strip = strip, legend = legend, feedView = feedView, gridView = gridView, pitch = pitch,
 		place = function(n, cols) placeGrid(insetRef, n, cols) end, fillCell = fillCell, latestSub = latestSub,
-		layout = { insetH = INSET_H, rowsY = ROWS_Y, legendH = LEGEND_H, rows = GRID_ROWS } }
+		layout = { insetH = GRID_H, rowsY = ROWS_Y, legendH = LEGEND_H, rows = GRID_ROWS } }
 end
 
-UI.AddPanel("news", L.TAB_NEWS, build, refresh)
+-- The feed uses both strip lines (count, filter); the grids only the view switch.
+UI.AddPanel("news", L.TAB_NEWS, build, refresh, function() return view == "feed" and 2 or 1 end)
 
 ns.On("GET_ITEM_INFO_RECEIVED", function()
 	if list and list.frame:IsVisible() then ns.Debounce("feed-items", 0.5, function() list:Refresh() end) end

@@ -28,10 +28,11 @@ local SLOT_NAMES = { "HEADSLOT", "NECKSLOT", "SHOULDERSLOT", "SHIRTSLOT", "CHEST
 	"WRISTSLOT", "HANDSSLOT", "FINGER0SLOT", "FINGER1SLOT", "TRINKET0SLOT", "TRINKET1SLOT", "BACKSLOT", "MAINHANDSLOT",
 	"SECONDARYHANDSLOT", "RANGEDSLOT", "TABARDSLOT" }
 
--- The page's grid inside the body (780 x 388): a 60 px header, then gear on the left (two
--- columns of eight 33 px slots, the weapons under them) and talents, professions and data age on
--- the right, one line every 22 px.
-local GEAR_Y, SLOT_PITCH, SLOT_W, WEAPON_W = -64, 33, 190, 130
+-- The page's grid inside the body (780 x 428, the strip has one line): a 60 px header, then gear on
+-- the left (two columns of eight 33 px slots, then main and off hand, then ranged, as wide as the
+-- slots above so their names fit) and talents, professions and data age on the right, one line
+-- every 22 px.
+local GEAR_Y, SLOT_PITCH, SLOT_W = -64, 33, 190
 local RIGHT_X, RIGHT_EDGE, PAD_R, LINE = 428, 770, -10, 22   -- body x of the column, its right end
 
 local page, view, key, source
@@ -133,8 +134,9 @@ local function build(panel, f)
 		end
 	end
 	for i, slot in ipairs(BOTTOM) do
-		local b = gearSlot(page, WEAPON_W)
-		b:SetPoint("TOPLEFT", body, "TOPLEFT", 12 + (i - 1) * (WEAPON_W + 5), GEAR_Y - 8 * SLOT_PITCH - SIZE.pad)
+		local b = gearSlot(page, SLOT_W)
+		local col, line = (i - 1) % 2, 8 + math.floor((i - 1) / 2)
+		b:SetPoint("TOPLEFT", body, "TOPLEFT", 12 + col * (SLOT_W + 10), GEAR_Y - line * SLOT_PITCH - SIZE.pad)
 		page.gear[slot] = b
 	end
 
@@ -277,7 +279,7 @@ function Character.Open(k, rows)
 	key, source = k, rows
 	view:Hide()
 	page:Show()
-	Character.Refresh()
+	UI.Refresh()   -- the strip shrinks to one line and the footer becomes the page's
 end
 
 function Character.Close()

@@ -46,8 +46,9 @@ end
 ---------------------------------------------------------------------------
 -- Window and tabs
 ---------------------------------------------------------------------------
-function UI.AddPanel(key, label, build, refresh)
-	panels[key] = { key = key, label = label, build = build, refresh = refresh }
+-- lines: how many strip lines the panel uses (2 unless told), or a function giving it now.
+function UI.AddPanel(key, label, build, refresh, lines)
+	panels[key] = { key = key, label = label, build = build, refresh = refresh, lines = lines or 2 }
 	order[#order + 1] = key
 end
 
@@ -98,7 +99,9 @@ end
 
 function UI.Refresh()
 	if not (frame and frame:IsShown() and current) then return end
-	panels[current].refresh(panels[current].frame, frame)
+	local p = panels[current]
+	ns.Widgets.StripLines(frame, type(p.lines) == "function" and p.lines() or p.lines)
+	p.refresh(p.frame, frame)
 end
 
 function UI.Open(key)
