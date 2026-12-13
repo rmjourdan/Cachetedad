@@ -5,11 +5,10 @@ local L = ns.L
 local UI = {}
 ns.UI = UI
 
-local W, H = 790, 500
 UI.ROW_H = 18
 local panels, order = {}, {}
 local frame, current
-UI.linkBoxes = {}
+UI.linkBoxes = ns.Widgets.linkBoxes
 
 ---------------------------------------------------------------------------
 -- Small helpers shared by the panels
@@ -215,7 +214,7 @@ end
 -- Update() redraws the arrow and Relayout() places the columns again after their w changed
 -- (w = 0 hides one). UI.headerSets lists them all (tests check every label fits).
 local SORT_ARROW = "Interface\\Buttons\\UI-SortArrow"
-UI.headerSets = {}
+UI.headerSets = ns.Widgets.headerSets
 function UI.Headers(parent, anchor, x, y, cols, sort)
 	local heads = { list = {}, cols = cols }
 	for _, col in ipairs(cols) do
@@ -319,18 +318,6 @@ function UI.SearchBox(parent, name, width, onChange)
 	return box
 end
 
--- Shift-clicking an item while one of our boxes has focus puts its link there.
-local function hookLinks()
-	local function insert(link)
-		if type(link) ~= "string" then return end
-		for _, box in ipairs(UI.linkBoxes) do
-			if box:IsVisible() and box:HasFocus() then box:SetText(link) end
-		end
-	end
-	if _G.ChatEdit_InsertLink then hooksecurefunc("ChatEdit_InsertLink", insert) end
-	if ChatFrameUtil and ChatFrameUtil.InsertLink then hooksecurefunc(ChatFrameUtil, "InsertLink", insert) end
-end
-
 -- A virtualized list: n rows built once and refilled from data on scroll (FauxScrollFrame).
 -- build(parent, i) -> row; fill(row, item). rowH: optional, UI.ROW_H by default.
 UI.ZEBRA = 0.05
@@ -402,56 +389,16 @@ function UI.AddPanel(key, label, build, refresh)
 end
 
 local function createFrame()
-	local ok, f = pcall(CreateFrame, "Frame", "CachetedadFrame", UIParent, "ButtonFrameTemplate")
-	if not ok then f = CreateFrame("Frame", "CachetedadFrame", UIParent, "BasicFrameTemplateWithInset") end
-	f:SetSize(W, H)
-	f:SetPoint("CENTER", UIParent, "CENTER", 0, 40)
-	f:SetFrameStrata("HIGH")
-	f:SetToplevel(true)
-	f:SetClampedToScreen(true)
-	f:EnableMouse(true)
-	f:SetMovable(true)
-	f:RegisterForDrag("LeftButton")
-	f:SetScript("OnDragStart", function(self) self:StartMoving() end)
-	f:SetScript("OnDragStop", function(self) self:StopMovingOrSizing() end)
-	if _G.ButtonFrameTemplate_HideButtonBar then ns.Call(ButtonFrameTemplate_HideButtonBar, f) end
-	local title = L.TITLE .. (ns.guildName and (" - " .. ns.guildName) or "")
-	if f.SetTitle then f:SetTitle(title) elseif f.TitleText then f.TitleText:SetText(title) end
-	local icon = "Interface\\Icons\\INV_Misc_GroupNeedMore"
-	if f.SetPortraitToAsset then ns.Call(f.SetPortraitToAsset, f, icon)
-	else
-		local p = f.portrait or (f.PortraitContainer and f.PortraitContainer.portrait)
-		if p and _G.SetPortraitToTexture then ns.Call(SetPortraitToTexture, p, icon) end
-	end
-	-- The inset holds the lists; the strip above it holds the filters.
-	local inset = f.Inset
-	if not inset then
-		inset = CreateFrame("Frame", nil, f)
-		f.Inset = inset
-	end
-	inset:ClearAllPoints()
-	inset:SetPoint("TOPLEFT", f, "TOPLEFT", 4, -86)
-	inset:SetPoint("BOTTOMRIGHT", f, "BOTTOMRIGHT", -6, 26)
-	f.footer = UI.Text(f, "GameFontDisableSmall", "LEFT", W - 24)
-	f.footer:SetPoint("BOTTOMLEFT", f, "BOTTOMLEFT", 12, 8)
-
-	f.tabs = {}
-	for i, key in ipairs(order) do
-		local okTab, tab = pcall(CreateFrame, "Button", "CachetedadFrameTab" .. i, f, "PanelTabButtonTemplate")
-		if not okTab then tab = CreateFrame("Button", "CachetedadFrameTab" .. i, f, "UIPanelButtonTemplate"); tab:SetSize(120, 22) end
-		tab:SetID(i)
-		tab:SetText(panels[key].label)
-		if _G.PanelTemplates_TabResize then ns.Call(PanelTemplates_TabResize, tab, 0) end
-		if i == 1 then tab:SetPoint("TOPLEFT", f, "BOTTOMLEFT", 11, 2)
-		else tab:SetPoint("TOPLEFT", f.tabs[i - 1], "TOPRIGHT", 1, 0) end
-		tab:SetScript("OnClick", function(self)
-			UI.Select(order[self:GetID()])
-			UI.Sound("IG_CHARACTER_INFO_TAB")
-		end)
-		f.tabs[i] = tab
-	end
-	if _G.PanelTemplates_SetNumTabs then ns.Call(PanelTemplates_SetNumTabs, f, #order) end
-
+	local F = ns.Widgets
+	ns.db.settings.window = ns.db.settings.window or {}
+	local f = F.Window("CachetedadFrame", L.TITLE .. (ns.guildName and (" - " .. ns.guildName) or ""), ns.Theme.ART.portrait,
+		ns.db.settings.window)
+	local labels = {}
+	for i, key in ipairs(order) do labels[i] = panels[key].label end
+	f.tabs = F.Tabs(f, labels, function(i)
+		UI.Select(order[i])
+		UI.Sound("IG_CHARACTER_INFO_TAB")
+	end)
 	for _, key in ipairs(order) do
 		local p = panels[key]
 		p.frame = CreateFrame("Frame", nil, f)
@@ -465,8 +412,9 @@ local function createFrame()
 		UI.Refresh()
 	end)
 	f:SetScript("OnHide", function() UI.Sound("IG_CHARACTER_INFO_CLOSE") end)
+	-- Escape closes it: the client's list of windows Escape closes takes our frame's name.
 	if type(UISpecialFrames) == "table" then table.insert(UISpecialFrames, "CachetedadFrame") end
-	hookLinks()
+	F.HookLinks()
 	f:Hide()
 	return f
 end
@@ -477,7 +425,7 @@ function UI.Select(key)
 	for i, k in ipairs(order) do
 		if k == key then
 			panels[k].frame:Show()
-			if _G.PanelTemplates_SetTab then ns.Call(PanelTemplates_SetTab, frame, i) end
+			ns.Widgets.SelectTab(frame, i)
 		else
 			panels[k].frame:Hide()
 		end
@@ -510,63 +458,3 @@ ns.On("HMD_ROSTER", refreshSoon)
 ns.On("HMD_RECORD", refreshSoon)
 
 ns.commands[""] = function() UI.Toggle() end
-
----------------------------------------------------------------------------
--- Minimap button, next to the addon compartment entry (the .toc registers there). Minimap button
--- drawers (DaylightUI's, for one) collect named, shown, clickable Button children of Minimap that
--- carry the tracking-border ring, so this stays one. /kht minimap hides or shows it.
----------------------------------------------------------------------------
-ns.On("HMD_READY", function()
-	if UI.minimap or not _G.Minimap then return end
-	local b = CreateFrame("Button", "CachetedadMinimapButton", Minimap)
-	UI.minimap = b
-	b:SetSize(31, 31)
-	b:SetFrameStrata("MEDIUM")
-	b:SetFrameLevel(8)
-	b:RegisterForClicks("LeftButtonUp")
-	b:RegisterForDrag("LeftButton")
-	b:SetHighlightTexture("Interface\\Minimap\\UI-Minimap-ZoomButton-Highlight")
-	local icon = b:CreateTexture(nil, "BACKGROUND")
-	icon:SetSize(20, 20)
-	icon:SetPoint("TOPLEFT", b, "TOPLEFT", 7, -5)
-	icon:SetTexture("Interface\\Icons\\INV_Misc_GroupNeedMore")
-	local border = b:CreateTexture(nil, "OVERLAY")
-	border:SetSize(53, 53)
-	border:SetPoint("TOPLEFT", b, "TOPLEFT", 0, 0)
-	border:SetTexture("Interface\\Minimap\\MiniMap-TrackingBorder")
-	local function place()
-		local a = math.rad(ns.db.settings.minimapAngle or 200)
-		b:ClearAllPoints()
-		b:SetPoint("CENTER", Minimap, "CENTER", math.cos(a) * 80, math.sin(a) * 80)
-	end
-	place()
-	b:SetScript("OnClick", UI.Toggle)
-	-- OnUpdate only while dragging.
-	b:SetScript("OnDragStart", function(self)
-		if self:GetParent() ~= Minimap then return end   -- a drawer took it: the drawer places it
-		self:SetScript("OnUpdate", function()
-			local mx, my = Minimap:GetCenter()
-			local cx, cy = GetCursorPosition()
-			local s = Minimap:GetEffectiveScale()
-			ns.db.settings.minimapAngle = math.deg(math.atan2(cy / s - my, cx / s - mx))
-			place()
-		end)
-	end)
-	b:SetScript("OnDragStop", function(self) self:SetScript("OnUpdate", nil) end)
-	b:SetScript("OnEnter", function(self)
-		GameTooltip:SetOwner(self, "ANCHOR_LEFT")
-		GameTooltip:SetText(L.TITLE)
-		GameTooltip:AddLine(ns.VERSION, 0.6, 0.6, 0.6)
-		GameTooltip:AddLine(L.WITH_ADDON:format(ns.Roster.Counts(ns.Roster.Rows()).addon), 1, 0.82, 0)
-		GameTooltip:AddLine(L.TOOLTIP_CLICK, 1, 1, 1)
-		GameTooltip:AddLine(L.TOOLTIP_HIDE, 0.6, 0.6, 0.6)
-		GameTooltip:Show()
-	end)
-	b:SetScript("OnLeave", function() GameTooltip:Hide() end)
-	b:SetShown(not ns.db.settings.minimapHidden)
-end)
-
-ns.commands.minimap = function()
-	ns.db.settings.minimapHidden = (not ns.db.settings.minimapHidden) or nil
-	if UI.minimap then UI.minimap:SetShown(not ns.db.settings.minimapHidden) end
-end
