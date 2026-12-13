@@ -299,6 +299,20 @@ end
 
 local bankOpen = false
 
+-- A saved or received bank: k is a flat list of whole positive item id / count pairs with no
+-- holes (an empty list is an empty bank), ka a read time not after a few minutes from now. The
+-- two are checked apart: good counts with a bad time are kept with no time (unknown age).
+local function validBank(k)
+	if type(k) ~= "table" or #k % 2 ~= 0 then return false end
+	local n = 0
+	for _, v in pairs(k) do
+		n = n + 1
+		if type(v) ~= "number" or v <= 0 or v ~= math.floor(v) then return false end
+	end
+	return n == #k
+end
+local function validTime(ka) return type(ka) == "number" and ka > 0 and ka <= ns.Now() + 300 end
+
 -- withBank: read the bank too, when it is still open by the time this runs (a timer or a combat
 -- delay can outlast it, and a closed bank reads as empty). Otherwise the last bank read and its
 -- time carry over, when they have the right shape.
@@ -308,7 +322,8 @@ function Collect.PublishInventory(withBank)
 	local old = g and g.recs.i[ns.me.key]
 	local d = old and type(old.d) == "table" and old.d or {}
 	local k, ka = d.k, d.ka
-	if type(k) ~= "table" or (ka ~= nil and type(ka) ~= "number") then k, ka = nil, nil end
+	if not validBank(k) then k, ka = nil, nil end
+	if not validTime(ka) then ka = nil end
 	local data = { b = flatten((scanContainers(Collect.BagIds()))), e = Collect.Worn(), k = k, ka = ka }
 	local reading = withBank and bankOpen
 	if reading then
@@ -322,11 +337,12 @@ end
 
 -- A peer gave back our own inventory (wiped SavedVariables, another PC): keep the newer bank of
 -- the two by the time each was read. No time means the bank was never read, which is not an
--- empty bank. Bags and gear are always read again here. Returns true when ours changed.
+-- empty bank; a damaged list or a time in the future never wins. Bags and gear are always read
+-- again here. Returns true when ours changed.
 function Collect.MergeBank(mine, theirs)
 	local k, ka = theirs.k, theirs.ka
-	if type(k) ~= "table" or type(ka) ~= "number" then return false end
-	if type(mine.k) == "table" and type(mine.ka) == "number" and mine.ka >= ka then return false end
+	if not (validBank(k) and validTime(ka)) then return false end
+	if validBank(mine.k) and validTime(mine.ka) and mine.ka >= ka then return false end
 	mine.k, mine.ka = k, ka
 	return true
 end
