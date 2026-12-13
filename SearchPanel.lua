@@ -1,19 +1,22 @@
 -- "Who has it" tab. Empty box: browse everything the guild shared, grouped by profession and
 -- item class (Browse.lua). Typed text or a Shift-clicked link: flat search results. The filter
 -- row (category, member, online only) applies to both; groups opened and filters persist per
--- character. Click a group to open it, a person to whisper them.
+-- character. Click a group to open it, a person to whisper them. Rows follow the shared grammar:
+-- icon · name · tag · who · count · when. Composition only: pieces from Widgets.lua, colours and
+-- art from Theme.lua.
 local _, ns = ...
 local L = ns.L
-local UI, Index, Roster, Browse = ns.UI, ns.Index, ns.Roster, ns.Browse
+local UI, Index, Roster, Browse, F, Theme = ns.UI, ns.Index, ns.Roster, ns.Browse, ns.Widgets, ns.Theme
+local SIZE = Theme.SIZE
 
 local list, box, empty, status, catBtn, memberBtn, onlineBtn
 local query = ""
 local reset = true
 local seen = {}   -- key -> seconds since last online, from the roster, per refresh
 local INDENT = 12
-local ITEM_X = 86   -- left edge of the item column
 
-local COLS = { { "tag", 80 }, { "item", 250 }, { "who", 200 }, { "count", 50 }, { "state", 120 } }
+-- icon slot, item, tag, who, count, when
+local COLS = { { "icon", 20 }, { "item", 240 }, { "tag", 80 }, { "who", 190 }, { "count", 50 }, { "state", 120 } }
 local TAGS = { has = L.TAG_HAS, bank = L.TAG_BANK, worn = L.TAG_WORN, craft = L.TAG_CRAFTS }
 
 local function itemName(id)
@@ -30,18 +33,6 @@ end
 
 local function rowFor(key)
 	for _, row in ipairs(Roster.Rows()) do if row.key == key then return row end end
-end
-
-function UI.NameOf(key)
-	local g = ns.GuildDB()
-	local p = g and g.recs.p[key]
-	local display = p and type(p.d) == "table" and p.d.n
-	if not display then
-		for _, m in ipairs(Roster.members) do if m.key == key then display = m.display end end
-	end
-	if not display and ns.me and key == ns.me.key then display = ns.me.display end
-	if not display and ns.members[key] then display = select(2, ns.NameKey(ns.members[key])) end
-	return (ns.SplitName(display or key))
 end
 
 local function classOf(key)
@@ -95,9 +86,9 @@ local function refresh(_, f)
 	reset = false
 	catBtn:SetText(st.cat and Browse.Label(st.cat, cats, L.CAT_ALL) or L.CAT_ALL)
 	memberBtn:SetText(st.member and UI.NameOf(st.member) or L.MEMBER_ALL)
-	if st.online then onlineBtn:LockHighlight() else onlineBtn:UnlockHighlight() end
+	onlineBtn:SetOn(st.online)
 	-- Our own recipes: how many each profession shared, or what to do when none was scanned yet.
-	if ns.Collect.RecipesMissing() then status:SetText("|cffffb040" .. L.OPEN_PROFESSION .. "|r")
+	if ns.Collect.RecipesMissing() then status:SetText(Theme.Paint(L.OPEN_PROFESSION, "warn"))
 	else status:SetText(ns.Collect.RecipeStatus(true)) end
 end
 
@@ -106,30 +97,40 @@ local function filtered()
 	UI.Refresh()
 end
 
-local TOGGLE_OPEN, TOGGLE_CLOSED = "Interface\\Buttons\\UI-MinusButton-Up", "Interface\\Buttons\\UI-PlusButton-Up"
-
 local function keyOf(r)
 	return r and (r.key or (r.person and r.person.key))
 end
 
+local function itemIcon(r)
+	local tex
+	if r.item then tex = select(5, ns.Call(C_Item and C_Item.GetItemInfoInstant or _G.GetItemInfoInstant, r.item)) end
+	if not tex and r.spell then tex = ns.Call(C_Spell and C_Spell.GetSpellTexture, r.spell) end
+	return ns.Clean(tex)
+end
+
+local function whisperTip(self)
+	local r = self.item
+	if not r or r.kind == "group" then return false end
+	if r.item then GameTooltip:SetItemByID(r.item)
+	elseif r.spell and GameTooltip.SetSpellByID then GameTooltip:SetSpellByID(r.spell) end
+	if keyOf(r) then F.TipLine(L.CLICK_WHISPER, "hint") end
+end
+
 local function buildRow(parent)
-	local row = CreateFrame("Button", nil, parent)
-	row:RegisterForClicks("LeftButtonUp")
-	row:SetHighlightTexture("Interface\\QuestFrame\\UI-QuestTitleHighlight", "ADD")
+	local row = F.Row(parent)
 	row.cells = {}
-	local x = 6
+	local x = SIZE.pad
 	for _, col in ipairs(COLS) do
 		local key, w = col[1], col[2]
-		local font = key == "tag" and "GameFontNormalSmall" or "GameFontHighlightSmall"
-		local t = UI.Text(row, font, key == "count" and "CENTER" or "LEFT", w - 4)
-		t:SetPoint("LEFT", row, "LEFT", x, 0)
-		row.cells[key] = t
+		if key == "icon" then
+			row.icon = F.RowIcon(row, SIZE.rowIcon, x)
+		else
+			row.cells[key] = F.Cell(row, key == "tag" and "label" or "data", key == "count" and "CENTER" or "LEFT", x, w - SIZE.gap)
+		end
 		x = x + w
 	end
-	row.toggle = row:CreateTexture(nil, "ARTWORK")
-	row.toggle:SetSize(14, 14)
-	row.head = UI.Text(row, "GameFontNormal", "LEFT", 600)
-	row.head:SetPoint("LEFT", row.toggle, "RIGHT", 4, 0)
+	F.GroupParts(row, 600)
+	row.useBand = false   -- browse groups nest; a band on every level would be noise
 	row:SetScript("OnClick", function(self)
 		local r = self.item
 		if not r then return end
@@ -145,16 +146,7 @@ local function buildRow(parent)
 		local rr = rowFor(key)
 		UI.Whisper((rr and rr.whisper) or ns.members[key] or UI.NameOf(key))
 	end)
-	row:SetScript("OnEnter", function(self)
-		local r = self.item
-		if not r or r.kind == "group" then return end
-		GameTooltip:SetOwner(self, "ANCHOR_RIGHT")
-		if r.item then GameTooltip:SetItemByID(r.item)
-		elseif r.spell and GameTooltip.SetSpellByID then GameTooltip:SetSpellByID(r.spell) end
-		if keyOf(r) then GameTooltip:AddLine(L.CLICK_WHISPER, 0.4, 0.8, 1) end
-		GameTooltip:Show()
-	end)
-	row:SetScript("OnLeave", function() GameTooltip:Hide() end)
+	F.HoverTip(row, whisperTip)
 	return row
 end
 
@@ -166,85 +158,100 @@ local function tagOf(kinds)
 end
 
 local function stateText(key, online)
-	if online then return "|cff40ff40" .. L.ONLINE .. "|r" end
+	if online then return Theme.Paint(L.ONLINE, "good") end
 	return UI.Ago(seen[key])
 end
 
 local function nameText(r)
 	local name = r.item and itemName(r.item) or (r.spell and spellName(r.spell)) or nil
 	local _, link = r.item and ns.Call(_G.GetItemInfo, r.item)
-	return ns.Clean(link) or name or ("|cff808080" .. (r.item and ("item:" .. r.item) or ("spell:" .. tostring(r.spell))) .. "|r")
+	return ns.Clean(link) or name or Theme.Paint(r.item and ("item:" .. r.item) or ("spell:" .. tostring(r.spell)), "quiet")
 end
 
-local function who(key) return UI.Colored(UI.NameOf(key), classOf(key)) end
+local function who(key) return Theme.PaintClass(UI.NameOf(key), classOf(key)) end
 
-local function fillRow(row, r)
+-- Shows the cells of a person / item row (not a group), the item's icon and name indented by depth.
+local function asLine(row, r, withItem)
+	F.ShowGroup(row, false)
+	for _, cell in pairs(row.cells) do cell:Show() end
+	local indent = math.max(0, (r.depth or 1) - 1) * INDENT
+	row.icon:ClearAllPoints()
+	row.icon:SetPoint("LEFT", row, "LEFT", SIZE.pad + indent, 0)
+	row.cells.item:ClearAllPoints()
+	row.cells.item:SetPoint("LEFT", row, "LEFT", SIZE.pad + COLS[1][2] + indent, 0)
+	local tex = withItem and itemIcon(r)
+	if tex then F.Icon(row.icon, tex) else row.icon:Hide() end
+end
+
+-- One renderer per row type.
+local RENDER = {}
+function RENDER.group(row, r)
+	for _, cell in pairs(row.cells) do cell:Hide() end
+	row.icon:Hide()
+	F.ShowGroup(row, true, r.open, ("%s (%d)"):format(r.label, r.count), SIZE.pad + r.depth * INDENT * 2)
+end
+function RENDER.entry(row, r)   -- an item or recipe; its holder inline when only one
+	asLine(row, r, true)
+	local p, c = r.person, row.cells
+	c.tag:SetText(p and tagOf(p.where) or "")
+	c.item:SetText(nameText(r))
+	c.who:SetText(p and who(p.key) or Theme.Paint(L.N_MEMBERS:format(#r.people), "dim"))
+	c.count:SetText(r.count > 0 and r.count or "")
+	c.state:SetText(p and stateText(p.key, p.online) or "")
+end
+function RENDER.person(row, r)   -- one holder under an entry
+	asLine(row, r, false)
 	local c = row.cells
-	local group = r.kind == "group"
-	for _, cell in pairs(c) do cell:SetShown(not group) end
-	row.toggle:SetShown(group)
-	row.head:SetShown(group)
-	c.item:SetPoint("LEFT", row, "LEFT", ITEM_X + math.max(0, (r.depth or 1) - 1) * INDENT, 0)
-	if group then
-		row.toggle:SetPoint("LEFT", row, "LEFT", 6 + r.depth * INDENT * 2, 0)
-		row.toggle:SetTexture(r.open and TOGGLE_OPEN or TOGGLE_CLOSED)
-		row.head:SetText(("%s (%d)"):format(r.label, r.count))
-	elseif r.kind == "entry" then
-		local p = r.person
-		c.tag:SetText(p and tagOf(p.where) or "")
-		c.item:SetText(nameText(r))
-		c.who:SetText(p and who(p.key) or ("|cffb0b0b0" .. L.N_MEMBERS:format(#r.people) .. "|r"))
-		c.count:SetText(r.count > 0 and r.count or "")
-		c.state:SetText(p and stateText(p.key, p.online) or "")
-	elseif r.kind == "person" then
-		c.tag:SetText(tagOf(r.where))
-		c.item:SetText("")
-		c.who:SetText(who(r.key))
-		c.count:SetText(r.count > 0 and r.count or "")
-		c.state:SetText(stateText(r.key, r.online))
-	else   -- typed-search result
-		c.tag:SetText(TAGS[r.kind] or "")
-		c.item:SetText(nameText(r))
-		c.who:SetText(who(r.key))
-		c.count:SetText(r.count > 0 and r.count or "")
-		c.state:SetText(stateText(r.key, r.online))
-	end
+	c.tag:SetText(tagOf(r.where))
+	c.item:SetText("")
+	c.who:SetText(who(r.key))
+	c.count:SetText(r.count > 0 and r.count or "")
+	c.state:SetText(stateText(r.key, r.online))
+end
+function RENDER.row(row, r)   -- a typed-search result
+	asLine(row, r, true)
+	local c = row.cells
+	c.tag:SetText(TAGS[r.kind] or "")
+	c.item:SetText(nameText(r))
+	c.who:SetText(who(r.key))
+	c.count:SetText(r.count > 0 and r.count or "")
+	c.state:SetText(stateText(r.key, r.online))
 end
 
 local function build(panel, f)
-	box = UI.SearchBox(panel, "CachetedadItemSearch", 260, function(text)
+	local strip, body = f.strip, f.Inset
+	-- strip line 1: the search box and the filters; line 2: our shared recipes
+	box = F.SearchBox(panel, "CachetedadItemSearch", 260, L.SEARCH_HINT, function(text)
 		if text ~= query then query = text; filtered() end
 	end)
-	box:SetPoint("TOPLEFT", f, "TOPLEFT", 70, -33)
-	if box.Instructions then box.Instructions:SetText(L.SEARCH_HINT) end
-	catBtn = UI.Dropdown(panel, L.CAT_ALL, 150, function(self)
-		UI.Choose(self, L.CAT_ALL, Browse.Categories(names), function() return state().cat end,
+	F.InStrip(box, strip, 1, 0)
+	catBtn = F.Dropdown(panel, L.CAT_ALL, 150, function(self)
+		F.Choose(self, L.CAT_ALL, Browse.Categories(names), function() return state().cat end,
 			function(v) state().cat = v; filtered() end)
 	end)
 	catBtn:SetPoint("LEFT", box, "RIGHT", 10, 0)
-	memberBtn = UI.Dropdown(panel, L.MEMBER_ALL, 140, function(self)
-		UI.Choose(self, L.MEMBER_ALL, Browse.Members(UI.NameOf), function() return state().member end,
+	memberBtn = F.Dropdown(panel, L.MEMBER_ALL, 140, function(self)
+		F.Choose(self, L.MEMBER_ALL, Browse.Members(UI.NameOf), function() return state().member end,
 			function(v) state().member = v; filtered() end)
 	end)
-	memberBtn:SetPoint("LEFT", catBtn, "RIGHT", 4, 0)
-	onlineBtn = UI.Button(panel, L.MODE_ONLINE, 84, function()
+	memberBtn:SetPoint("LEFT", catBtn, "RIGHT", SIZE.gap, 0)
+	onlineBtn = F.Toggle(panel, L.MODE_ONLINE, 84, function()
 		local st = state()
 		st.online = not st.online or nil
 		filtered()
 	end)
-	onlineBtn:SetPoint("LEFT", memberBtn, "RIGHT", 4, 0)
-	local labels = { tag = "", item = L.TAB_SEARCH, who = L.COL_CHAR, count = "#", state = L.COL_SEEN }
+	onlineBtn:SetPoint("LEFT", memberBtn, "RIGHT", SIZE.gap, 0)
+	status = F.Text(panel, "label", "LEFT", 680)
+	F.InStripText(status, strip, 2, 2)
+
+	local labels = { icon = "", tag = "", item = L.TAB_SEARCH, who = L.COL_CHAR, count = "#", state = L.COL_SEEN }
 	local cols = {}
 	for i, col in ipairs(COLS) do cols[i] = { key = col[1], label = labels[col[1]], w = col[2], justify = col[1] == "count" and "CENTER" or nil } end
-	UI.Headers(panel, f.Inset, 10, -4, cols)
-	list = UI.List(panel, "CachetedadItemList", math.floor(360 / UI.ROW_H), buildRow, fillRow)
-	list.frame:SetPoint("TOPLEFT", f.Inset, "TOPLEFT", 4, -24)
-	list.frame:SetPoint("BOTTOMRIGHT", f.Inset, "BOTTOMRIGHT", -4, 4)
-	empty = UI.Text(panel, "GameFontDisable", "CENTER", 600)
-	empty:SetWordWrap(true)
-	empty:SetPoint("TOP", f.Inset, "TOP", 0, -60)
-	status = UI.Text(panel, "GameFontNormalSmall", "LEFT", 680)
-	status:SetPoint("TOPLEFT", f, "TOPLEFT", 72, -66)
+	F.Headers(panel, body, 10, -4, cols)
+	list = F.List(panel, "CachetedadItemList", F.RowsIn(360), buildRow, RENDER)
+	list.frame:SetPoint("TOPLEFT", body, "TOPLEFT", SIZE.gap, SIZE.listTop)
+	list.frame:SetPoint("BOTTOMRIGHT", body, "BOTTOMRIGHT", -SIZE.gap, SIZE.gap)
+	empty = F.Empty(panel, body)
 	UI.search = { box = box, list = list, empty = empty, status = status, catBtn = catBtn, memberBtn = memberBtn, onlineBtn = onlineBtn }
 end
 

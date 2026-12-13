@@ -41,6 +41,19 @@ function UI.Ago(seconds)
 	return L.AGO_MONTHS:format(math.floor(seconds / (86400 * 30)))
 end
 
+-- A member's first name from their record, the roster or their key.
+function UI.NameOf(key)
+	local g = ns.GuildDB()
+	local p = g and g.recs.p[key]
+	local display = p and type(p.d) == "table" and p.d.n
+	if not display then
+		for _, m in ipairs(ns.Roster.members) do if m.key == key then display = m.display end end
+	end
+	if not display and ns.me and key == ns.me.key then display = ns.me.display end
+	if not display and ns.members[key] then display = select(2, ns.NameKey(ns.members[key])) end
+	return (ns.SplitName(display or key))
+end
+
 function UI.Whisper(name)
 	if type(name) ~= "string" or name == "" then return end
 	local tell = _G.ChatFrame_SendTell or (ChatFrameUtil and ChatFrameUtil.SendTell)
