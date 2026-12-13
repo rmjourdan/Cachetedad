@@ -209,6 +209,7 @@ Theme.ART = {
 	feedFirst = "Interface\\Icons\\INV_Misc_Coin_01",
 	feedKill = "Interface\\Icons\\INV_Misc_Bone_HumanSkull_01",
 	ringRim = "Interface\\Minimap\\MiniMap-TrackingBorder",
+	ringFace = "Interface\\Minimap\\UI-Minimap-Background",
 	ringHover = "Interface\\Minimap\\UI-Minimap-ZoomButton-Highlight",
 }
 

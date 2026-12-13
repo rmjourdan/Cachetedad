@@ -738,10 +738,18 @@ function F.SelectTab(f, i)
 end
 
 ---------------------------------------------------------------------------
--- The minimap button: the client's tracking ring around an icon, on the minimap's edge at an
--- angle kept in place.angle (degrees); dragging moves it while its parent is still the minimap
--- (a minimap button drawer that took it places it itself). onEnter(self) fills its tooltip.
+-- The minimap button: the client's round background and tracking ring around an icon, riding the
+-- minimap's rim at an angle kept in place.angle (degrees); dragging moves it while its parent is
+-- still the minimap (a minimap button drawer that took it places it itself). onEnter(self) fills
+-- its tooltip.
+-- The rim follows the minimap's own size (clients and UI addons resize it) and, when an addon
+-- squares it, its shape (GetMinimapShape: "SQUARE"); the centre sits a few pixels past the edge,
+-- as the other addons' buttons do.
+-- ponytail: only ROUND and SQUARE; mixed shapes (CORNER-*, SIDE-*) ride the circle, and a shape
+-- switch with no resize shows at the next drag or reload.
 ---------------------------------------------------------------------------
+local RIM_OUT = 5
+
 function F.MinimapButton(name, icon, place, onClick, onEnter)
 	local b = CreateFrame("Button", name, Minimap)
 	b:SetSize(31, 31)
@@ -750,19 +758,38 @@ function F.MinimapButton(name, icon, place, onClick, onEnter)
 	b:RegisterForClicks("LeftButtonUp")
 	b:RegisterForDrag("LeftButton")
 	b:SetHighlightTexture(ART.ringHover)
-	local face = b:CreateTexture(nil, "BACKGROUND")
-	face:SetSize(20, 20)
-	face:SetPoint("TOPLEFT", b, "TOPLEFT", 7, -5)
+	local back = b:CreateTexture(nil, "BACKGROUND")
+	back:SetSize(20, 20)
+	back:SetPoint("TOPLEFT", b, "TOPLEFT", 7, -5)
+	back:SetTexture(ART.ringFace)
+	local face = b:CreateTexture(nil, "ARTWORK")
+	face:SetSize(17, 17)
+	face:SetPoint("CENTER", back, "CENTER", 0, 0)
 	face:SetTexture(icon)
+	face:SetTexCoord(0.08, 0.92, 0.08, 0.92)   -- the icon's square frame stays under the ring
 	local ring = b:CreateTexture(nil, "OVERLAY")
 	ring:SetSize(53, 53)
 	ring:SetPoint("TOPLEFT", b, "TOPLEFT", 0, 0)
 	ring:SetTexture(ART.ringRim)
+	-- half the minimap's width and height; the last usable ones (the classic 140 px at first)
+	-- when the client hands back a secret or no size
+	local halfW, halfH = 70, 70
 	local function onEdge()
+		local w, h = Minimap:GetWidth(), Minimap:GetHeight()
+		if not (ns.IsSecret(w) or ns.IsSecret(h)) and type(w) == "number" and type(h) == "number" and w > 0 and h > 0 then
+			halfW, halfH = w / 2, h / 2
+		end
 		local rad = math.rad(place.angle() or 200)
+		local dx, dy = math.cos(rad), math.sin(rad)
+		-- on a square, stretch the direction until its larger part reaches the side
+		local square = type(GetMinimapShape) == "function" and GetMinimapShape() == "SQUARE"
+		local stretch = square and 1 / math.max(math.abs(dx), math.abs(dy)) or 1
 		b:ClearAllPoints()
-		b:SetPoint("CENTER", Minimap, "CENTER", 80 * math.cos(rad), 80 * math.sin(rad))
+		b:SetPoint("CENTER", Minimap, "CENTER", (halfW + RIM_OUT) * dx * stretch, (halfH + RIM_OUT) * dy * stretch)
 	end
+	Minimap:HookScript("OnSizeChanged", function()
+		if b:GetParent() == Minimap then onEdge() end
+	end)
 	onEdge()
 	b:SetScript("OnClick", onClick)
 	b:SetScript("OnDragStart", function(self)
