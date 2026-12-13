@@ -34,7 +34,7 @@ local PALETTE = {
 	rimQuiet = { 0.3, 0.3, 0.3, 0.6 },
 	barBed = { 0, 0, 0, 0.45 },        -- under a bar's fill
 	stripe = { 1, 1, 1, 0.05 },        -- every other list row
-	groupBand = { 1, 0.82, 0, 0.08 },  -- behind a group's head row
+	hover = { 1, 1, 1, 0.1 },          -- under the mouse: the surface one step lighter, never the accent
 	hairline = { 1, 0.82, 0, 0.25 },   -- under column heads, after section labels
 }
 Theme.PALETTE = PALETTE
@@ -198,7 +198,7 @@ Theme.ART = {
 	bar = "Interface\\TargetingFrame\\UI-StatusBar",
 	unknown = "Interface\\Icons\\INV_Misc_QuestionMark",
 	emptySlot = "Interface\\PaperDoll\\UI-Backpack-EmptySlot",
-	hover = "Interface\\QuestFrame\\UI-QuestTitleHighlight",
+	lit = "Interface\\QuestFrame\\UI-QuestTitleHighlight",   -- what is selected (hover is a colour)
 	sortArrow = "Interface\\Buttons\\UI-SortArrow",
 	menuArrow = "Interface\\ChatFrame\\UI-ChatIcon-ScrollDown-Up",
 	groupOpen = "Interface\\Buttons\\UI-MinusButton-Up",

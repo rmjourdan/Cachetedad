@@ -12,6 +12,16 @@ local KIND = {
 	[185] = "secondary", [129] = "secondary", [356] = "secondary",
 }
 Professions.KINDS = { "craft", "gather", "secondary" }
+Professions.KIND = KIND
+
+-- The skill line of a profession by its icon (a file id, the same in every client language), for
+-- records from before 0.3.0 that carry no skill line: without it Skinning, Herbalism and Mining
+-- would fall in Crafting.
+local ICON_LINE = {
+	[136240] = 171, [136241] = 164, [136244] = 333, [136243] = 202, [136247] = 165, [136249] = 197,
+	[136246] = 182, [136248] = 186, [134366] = 393,
+	[133971] = 185, [135966] = 129, [136245] = 356,
+}
 
 -- Professions the client's guild list knows (GetGuildTradeSkillInfo, the guild professions
 -- window of later clients): { [skillLineID] = { [key] = skill or false } } and the header names
@@ -65,7 +75,7 @@ function Professions.Build(rows, recs, guildList, myNames)
 		if rec and type(rec.d) == "table" then
 			withAddon[row.key] = true
 			for _, p in ipairs(ns.Character.Professions(rec.d)) do
-				local e = prof(p.id or idOf[p.n], p.n, p.s)
+				local e = prof(p.id or idOf[p.n] or ICON_LINE[p.ic], p.n, p.s)
 				e.icon = e.icon or p.ic
 				e.members[#e.members + 1] = { row = row, r = p.r, m = p.m, src = "addon" }
 			end

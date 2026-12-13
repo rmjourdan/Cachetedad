@@ -43,7 +43,7 @@ function PROF_RENDER.head(row, it)
 	row.count:Hide()
 	row:EnableMouse(false)
 	row.header:SetText(F.Caps(it.label))
-	row:UnlockHighlight()
+	F.Lit(row, false)
 end
 function PROF_RENDER.row(row, it)
 	row.header:Hide()
@@ -53,7 +53,7 @@ function PROF_RENDER.row(row, it)
 	F.Icon(row.icon, it.prof.icon)
 	row.name:SetText(it.prof.name)
 	row.count:SetText(#it.prof.members)
-	if it.prof.key == selected then row:LockHighlight() else row:UnlockHighlight() end
+	F.Lit(row, it.prof.key == selected)
 end
 
 -- Right list: class icon · name · skill bar and value · source · online dot and last seen.
@@ -81,7 +81,7 @@ local function fillMemberRow(row, m)
 	row.name:SetText(Theme.PaintClass(r.first, r.class) .. (r.surname ~= "" and Theme.Paint(" " .. r.surname, "dim") or ""))
 	row.online:SetShown(r.online and true or false)
 	row.bar:SetValue((m.r and m.m and m.m > 0) and m.r / m.m or 0)
-	row.skill:SetText(("%s/%s"):format(m.r and tostring(m.r) or L.UNKNOWN, m.m and tostring(m.m) or L.UNKNOWN))
+	row.skill:SetText(("%s/%s"):format(m.r and tostring(m.r) or F.Unknown(), m.m and tostring(m.m) or F.Unknown()))
 	row.src:SetText(m.src == "addon" and L.SRC_ADDON or L.SRC_GUILD_LIST)
 	row.seen:SetText(r.online and Theme.Paint(L.ONLINE, "good") or UI.Ago(r.seen))
 end
@@ -121,11 +121,9 @@ end
 
 local function build(panel, f)
 	local strip, body = f.strip, f.Inset
-	-- strip: the section label over the left list, the chosen profession's icon and name over the
-	-- right one, the skill filter on line 2 at the right edge
-	local head = F.Text(panel, "caption", "LEFT", 150)
-	F.InStripText(head, strip, 2, 2)
-	head:SetText(F.Caps(L.TAB_PROFS))
+	-- strip: the chosen profession's icon and name over the right list, the skill filter on line 2
+	-- at the right edge. The left list needs no label of its own: its Crafting / Gathering /
+	-- Secondary heads say what it holds.
 	titleIcon = F.NewIcon(panel, 22)
 	titleIcon:SetPoint("TOPLEFT", strip, "TOPLEFT", RIGHT_X - 66, -SIZE.labelRow)
 	title = F.Text(panel, "title", "LEFT", 300)

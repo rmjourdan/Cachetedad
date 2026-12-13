@@ -159,18 +159,18 @@ local function fillRow(row, d)
 	local cells = row.cells
 	F.ClassIcon(row.class, d.class)
 	cells.name:SetText(Theme.PaintClass(d.first, d.class) .. (d.surname ~= "" and Theme.Paint(" " .. d.surname, "dim") or ""))
-	cells.rank:SetText(d.main and L.ALT_OF:format(d.mainName or "?") or (d.rank or ""))
-	cells.spec:SetText(d.spec or (d.hasAddon and "" or L.UNKNOWN))
+	cells.rank:SetText(d.main and L.ALT_OF:format(d.mainName or F.Unknown()) or (d.rank or ""))
+	cells.spec:SetText(d.spec or (d.hasAddon and "" or F.Unknown()))
 	cells.level:SetText(d.level or "")
-	cells.ilvl:SetText(d.ilvl and ("%.1f"):format(d.ilvl) or L.UNKNOWN)
+	cells.ilvl:SetText(d.ilvl and ("%.1f"):format(d.ilvl) or F.Unknown())
 	for i = 1, 2 do
 		local p, slot = d.profs[i], row.profs[i]
 		if p then
 			F.Icon(slot.icon, p.ic)
-			slot.text:SetText(p.r or L.UNKNOWN)
+			slot.text:SetText(p.r or F.Unknown())
 		else
 			slot.icon:Hide()
-			slot.text:SetText(i == 1 and not d.hasAddon and L.UNKNOWN or "")
+			slot.text:SetText(i == 1 and not d.hasAddon and F.Unknown() or "")
 		end
 	end
 	freshDot(row.dots[1], d.fresh.p, now)

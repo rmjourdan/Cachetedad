@@ -524,18 +524,21 @@ function Missing.Group(list, names)
 end
 
 -- Rows for the list: one header per group (closed ones without their recipes) when there is more
--- than one group, else the recipes alone. Groups by label, "Other" last; recipes keep their order.
+-- than one group, else the recipes alone. One group per label (Browse.GroupFor), "Other" last;
+-- recipes keep their order.
 -- open: a search shows every group open.
 function Missing.Rows(list, closed, open)
 	local groups, order = {}, {}
 	for _, e in ipairs(list) do
-		local g = groups[e.group]
-		if not g then g = { id = e.group, label = e.groupLabel, entries = {} }; groups[e.group] = g; order[#order + 1] = g end
+		local fresh = groups[e.groupLabel] == nil
+		local g = ns.Browse.GroupFor(groups, e.group, e.groupLabel)
+		if fresh then order[#order + 1] = g end
 		g.entries[#g.entries + 1] = e
 	end
 	if #order <= 1 then return list end
 	table.sort(order, function(a, b)
-		if (a.id == "other") ~= (b.id == "other") then return b.id == "other" end
+		local oa, ob = ns.Browse.IsOther(a.id), ns.Browse.IsOther(b.id)
+		if oa ~= ob then return ob end
 		return a.label < b.label
 	end)
 	local rows = {}

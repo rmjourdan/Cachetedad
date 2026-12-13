@@ -130,7 +130,6 @@ local function buildRow(parent)
 		x = x + w
 	end
 	F.GroupParts(row, 600)
-	row.useBand = false   -- browse groups nest; a band on every level would be noise
 	row:SetScript("OnClick", function(self)
 		local r = self.item
 		if not r then return end
@@ -188,7 +187,7 @@ local RENDER = {}
 function RENDER.group(row, r)
 	for _, cell in pairs(row.cells) do cell:Hide() end
 	row.icon:Hide()
-	F.ShowGroup(row, true, r.open, ("%s (%d)"):format(r.label, r.count), SIZE.pad + r.depth * INDENT * 2)
+	F.ShowGroup(row, true, r.open, r.label, r.count, SIZE.pad + r.depth * INDENT * 2)
 end
 function RENDER.entry(row, r)   -- an item or recipe; its holder inline when only one
 	asLine(row, r, true)

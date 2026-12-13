@@ -51,6 +51,9 @@ function F.Tint(fs, role)
 	fs:SetTextColor(Theme.RGB(role))
 end
 
+-- The unknown placeholder ("?"), in the quiet colour: nothing there needs attention.
+function F.Unknown() return Theme.Paint(ns.L.UNKNOWN, "quiet") end
+
 ---------------------------------------------------------------------------
 -- Boxes: the tooltip's floor and rim in one of Theme.SURFACES (plain, selected, first, quiet).
 -- The look is registered once with Theme.OnRepaint; F.SetSurface switches it.
@@ -106,13 +109,14 @@ function F.SectionHead(parent, anchor, text, x, y, rightEdge)
 	return t
 end
 
--- A small grey uppercase label set above a control (label over control, never beside it).
+-- A small grey uppercase label set above a control (label over control, never beside it), flush
+-- with its visible left edge (control.artLeft: how far its art reaches out of the frame).
 -- F.labels lists them all (a test checks every one fits).
 F.labels = {}
 function F.LabelAbove(control, text, width)
 	local t = F.Text(control:GetParent(), "caption", "LEFT", width or control:GetWidth())
 	t:SetText(F.Caps(text))
-	t:SetPoint("BOTTOMLEFT", control, "TOPLEFT", 1, SIZE.gapSmall)
+	t:SetPoint("BOTTOMLEFT", control, "TOPLEFT", 1 - (control.artLeft or 0), SIZE.gapSmall)
 	control.caption = t
 	F.labels[#F.labels + 1] = t
 	return t
@@ -203,17 +207,34 @@ function F.SetBarColor(bar, role, r, g, b)
 end
 
 ---------------------------------------------------------------------------
--- Buttons. Hover lights the quest-log highlight, pressed moves the label 1 px, disabled greys the
--- label; a selected one keeps its light and gets the accent rim.
+-- Buttons. Hover steps the surface up, pressed moves the label 1 px, disabled greys the label; a
+-- selected one gets the quest-log light and the accent rim. The gold is only ever on what is
+-- selected: hover is a neutral wash (DESIGN: the accent marks only what is selected).
 ---------------------------------------------------------------------------
-local function lightUp(b)
-	b:SetHighlightTexture(ART.hover, "ADD")
-	local h = b.GetHighlightTexture and b:GetHighlightTexture()
-	if h then
-		h:ClearAllPoints()
-		h:SetPoint("TOPLEFT", b, "TOPLEFT", 3, -3)
-		h:SetPoint("BOTTOMRIGHT", b, "BOTTOMRIGHT", -3, 3)
+local function fill(t, f, inset)
+	t:SetPoint("TOPLEFT", f, "TOPLEFT", inset or 0, -(inset or 0))
+	t:SetPoint("BOTTOMRIGHT", f, "BOTTOMRIGHT", -(inset or 0), inset or 0)
+	return t
+end
+
+-- The hover step of a button, row or column head: a HIGHLIGHT-layer wash the client shows under
+-- the mouse. inset keeps it inside a box's rim.
+function F.Hover(f, inset)
+	local t = fill(f:CreateTexture(nil, "HIGHLIGHT"), f, inset)
+	Theme.OnRepaint(function() t:SetColorTexture(Theme.RGBA("hover")) end)
+	f.hover = t
+	return t
+end
+
+-- The selected light, on or off: the open profession, the chosen mode of a switch.
+function F.Lit(f, on, inset)
+	if not f.lit then
+		if not on then return end
+		f.lit = fill(f:CreateTexture(nil, "OVERLAY"), f, inset)
+		f.lit:SetTexture(ART.lit)
+		f.lit:SetBlendMode("ADD")
 	end
+	f.lit:SetShown(on and true or false)
 end
 
 function F.Button(parent, label, w, onClick, h)
@@ -223,15 +244,15 @@ function F.Button(parent, label, w, onClick, h)
 	b:SetHighlightFontObject(Theme.Font("data"))
 	b:SetDisabledFontObject(Theme.Font("caption"))
 	if b.SetPushedTextOffset then b:SetPushedTextOffset(1, -1) end
-	lightUp(b)
+	F.Hover(b, 3)
 	b:SetText(label)
 	b:SetScript("OnClick", function(self) onClick(self) end)
 	return b
 end
 
--- Selected: keeps the hover light and the accent rim; not selected: back to plain.
+-- Selected: the light and the accent rim; not selected: back to plain.
 function F.Select(b, on)
-	(on and b.LockHighlight or b.UnlockHighlight)(b)
+	F.Lit(b, on, 3)
 	F.SetSurface(b, on and "selected" or "plain")
 end
 
@@ -347,6 +368,7 @@ function F.SearchBox(parent, name, width, hint, onChange)
 	local ok, box = pcall(CreateFrame, "EditBox", name, parent, "SearchBoxTemplate")
 	if not ok then box = CreateFrame("EditBox", name, parent, "InputBoxTemplate") end
 	box:SetSize(width, SIZE.control)
+	box.artLeft = 5   -- both templates draw their left cap 5 px out of the frame: labels start there
 	box:SetAutoFocus(false)
 	if hint and box.Instructions then box.Instructions:SetText(hint) end
 	box:HookScript("OnTextChanged", function(self) onChange(self:GetText() or "") end)
@@ -419,7 +441,7 @@ function F.Headers(parent, anchor, x, y, cols, sort)
 		t:SetText(col.label or "")
 		h.label, h.room = t, clickable and 15 or 6
 		if clickable then
-			h:SetHighlightTexture(ART.hover, "ADD")
+			F.Hover(h)
 			h.arrow = h:CreateTexture(nil, "ARTWORK")
 			h.arrow:SetSize(9, 8)
 			h.arrow:SetPoint("RIGHT", h, "RIGHT", -SIZE.gapSmall, 0)
@@ -461,13 +483,13 @@ function F.Headers(parent, anchor, x, y, cols, sort)
 end
 
 ---------------------------------------------------------------------------
--- Rows. A row is a button with the hover light; cells are placed by the panel. Group rows add a
+-- Rows. A row is a button with the hover step; cells are placed by the panel. Group rows add a
 -- plus / minus toggle and a gold head.
 ---------------------------------------------------------------------------
 function F.Row(parent, rightClick)
 	local row = CreateFrame("Button", nil, parent)
 	if rightClick then row:RegisterForClicks("LeftButtonUp", "RightButtonUp") else row:RegisterForClicks("LeftButtonUp") end
-	row:SetHighlightTexture(ART.hover, "ADD")
+	F.Hover(row)
 	return row
 end
 
@@ -485,26 +507,23 @@ function F.RowIcon(row, size, x)
 	return t
 end
 
--- Adds a group head to a row: row.toggle (plus / minus), row.head (gold text), row.band.
+-- Adds a group head to a row: row.toggle (plus / minus) and row.head (gold text). A group row has
+-- one look on every tab: no band behind it, the count after the label in the same colour.
 function F.GroupParts(row, headWidth)
-	row.band = row:CreateTexture(nil, "BACKGROUND")
-	row.band:SetAllPoints(row)
-	Theme.OnRepaint(function() row.band:SetColorTexture(Theme.RGBA("groupBand")) end)
 	row.toggle = F.NewIcon(row, 14)
 	row.head = F.Text(row, "head", "LEFT", headWidth)
 	row.head:SetPoint("LEFT", row.toggle, "RIGHT", SIZE.pad, 0)
 end
 
--- Shows (or hides) the group parts: open / closed toggle at x, text.
-function F.ShowGroup(row, on, open, text, x)
-	row.band:SetShown(on and row.useBand ~= false)
+-- Shows (or hides) the group parts: open / closed toggle at x, "label (count)".
+function F.ShowGroup(row, on, open, label, count, x)
 	row.toggle:SetShown(on)
 	row.head:SetShown(on)
 	if not on then return end
 	row.toggle:ClearAllPoints()
 	row.toggle:SetPoint("LEFT", row, "LEFT", x, 0)
 	row.toggle:SetTexture(open and ART.groupOpen or ART.groupClosed)
-	row.head:SetText(text)
+	row.head:SetText(("%s (%d)"):format(label, count))
 end
 
 ---------------------------------------------------------------------------

@@ -74,6 +74,23 @@ function Browse.RecipeKind(e, names)
 	return "other", L.CAT_OTHER
 end
 
+-- The group for a kind in a map keyed by label, so two kinds that read the same (an item
+-- subclass "Other" and the fallback, or two classes' "Other" subclasses) are one group. Its id
+-- is "other" / -1 when the fallback is among them, else the smallest key, whatever the order
+-- the entries come in (ids are saved: open / closed groups, the category filter).
+local function isOther(id) return id == "other" or id == -1 end
+Browse.IsOther = isOther
+function Browse.GroupFor(map, key, label)
+	local g = map[label]
+	if not g then
+		g = { id = key, label = label, entries = {} }
+		map[label] = g
+	elseif not isOther(g.id) and (isOther(key) or key < g.id) then
+		g.id = key
+	end
+	return g
+end
+
 local function sync()
 	local dirty = Index.TakeDirty()
 	if dirty.all then profCache, itemCache = {}, nil; return end
@@ -86,15 +103,13 @@ local function sync()
 	end
 end
 
--- A profession's recipes split into subgroups: { [key] = { id = key, label, entries } }.
+-- A profession's recipes split into subgroups: { [label] = { id = key, label, entries } }.
 local function profGroups(name, names)
 	local subs = profCache[name]
 	if not subs then
 		subs = {}
 		for _, e in pairs(Index.Professions()[name] or {}) do
-			local key, label = Browse.RecipeKind(e, names)
-			local g = subs[key]
-			if not g then g = { id = key, label = label, entries = {} }; subs[key] = g end
+			local g = Browse.GroupFor(subs, Browse.RecipeKind(e, names))
 			g.entries[#g.entries + 1] = { spell = e.spell, item = e.item, who = e.who }
 		end
 		profCache[name] = subs
@@ -107,8 +122,7 @@ local function itemGroups()
 		itemCache = {}
 		for id, who in pairs(Index.Items()) do
 			local c = Browse.ItemClass(id)
-			local g = itemCache[c.id]
-			if not g then g = { id = c.id, label = c.label, entries = {} }; itemCache[c.id] = g end
+			local g = Browse.GroupFor(itemCache, c.id, c.label)
 			g.entries[#g.entries + 1] = { item = id, who = who }
 		end
 	end
@@ -192,7 +206,7 @@ local function ordered(subs)
 	local list = {}
 	for _, g in pairs(subs) do list[#list + 1] = g end
 	table.sort(list, function(a, b)
-		local oa, ob = a.id == "other" or a.id == -1, b.id == "other" or b.id == -1
+		local oa, ob = isOther(a.id), isOther(b.id)
 		if oa ~= ob then return ob end
 		return a.label < b.label
 	end)

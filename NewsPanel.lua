@@ -251,7 +251,7 @@ local function fillGrid(inset, m)
 			row.label:SetText(r.class and Theme.PaintClass(className(r.class), r.class) or L.ACH_GUILD)
 		elseif shown then
 			F.Icon(row.icon, m.profIcons[r.line])
-			row.label:SetText(m.profNames[r.line] or ("#" .. r.line))
+			row.label:SetText(m.profNames[r.line] or Theme.Paint("#" .. r.line, "quiet"))
 		end
 		for c, cell in ipairs(row.cells) do
 			local st = shown and c <= #steps and r.cells[c]

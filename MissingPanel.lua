@@ -22,7 +22,7 @@ local TYPE_LABEL = {
 	trainer = L.SRC_TRAINER, vendor = L.SRC_VENDOR, quest = L.SRC_QUEST, drop = L.SRC_DROP,
 	object = L.SRC_OBJECT, craft = L.SRC_CRAFT, other = L.SRC_OTHER, unknown = L.SRC_UNKNOWN,
 }
-local DASH, MARK = Theme.Paint("-", "quiet"), Theme.Paint("*", "accent") .. " "   -- the mark leads, so a cut name keeps it
+local DASH, MARK = Theme.Paint("-", "quiet"), Theme.Paint("*", "dim") .. " "   -- the mark leads, so a cut name keeps it; the accent is only for what is selected
 
 local fallback = {}
 local function state()
@@ -274,7 +274,7 @@ function RENDER.group(row, e)
 	row.trade:Hide()
 	row.go:Hide()
 	for _, cell in pairs(row.cells) do cell:Hide() end
-	F.ShowGroup(row, true, e.open, ("%s %s"):format(e.label, Theme.Paint(("(%d)"):format(e.count), "dim")), SIZE.pad)
+	F.ShowGroup(row, true, e.open, e.label, e.count, SIZE.pad)
 end
 function RENDER.row(row, e)
 	if row.layout ~= layout then placeCells(row) end

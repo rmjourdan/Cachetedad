@@ -69,7 +69,7 @@ local function fillGear(b, slot, e)
 	b.link = link
 	b.icon:SetItem(icon, quality)
 	b.name:SetText("|c" .. (Theme.QualityHex(quality) or Theme.Hex("text")) .. (name or L.LOADING) .. "|r")
-	local sub = L.ILVL_N:format(e.ilvl > 0 and tostring(e.ilvl) or L.UNKNOWN)
+	local sub = L.ILVL_N:format(e.ilvl > 0 and tostring(e.ilvl) or F.Unknown())
 	if e.ench > 0 then sub = sub .. " · " .. Theme.Paint(L.ENCHANTED, "good") end
 	b.sub:SetText(sub)
 end
@@ -205,7 +205,7 @@ function Character.Refresh()
 	for _, r in ipairs(ns.Roster.Rows()) do if r.main == key then alts = alts + 1 end end
 	if alts > 0 then summary = summary .. " · " .. L.ALTS_N:format(alts) end
 	page.summary:SetText(summary)
-	local status = { row.main and L.ALT_OF:format(row.mainName or "?") or row.rank }
+	local status = { row.main and L.ALT_OF:format(row.mainName or F.Unknown()) or row.rank }
 	if row.online then status[#status + 1] = Theme.Paint(L.ONLINE .. (row.zone and row.zone ~= "" and (" · " .. row.zone) or ""), "good")
 	elseif row.seen then status[#status + 1] = UI.Ago(row.seen) end
 	if row.version then status[#status + 1] = "Cachetedad " .. row.version end
@@ -214,14 +214,14 @@ function Character.Refresh()
 	page.prevBtn:SetShown(index ~= nil and #rows > 1)
 	page.nextBtn:SetShown(index ~= nil and #rows > 1)
 
-	page.ilvl:SetText(row.ilvl and ("%.1f"):format(row.ilvl) or L.UNKNOWN)
+	page.ilvl:SetText(row.ilvl and ("%.1f"):format(row.ilvl) or F.Unknown())
 	local ages = Character.Ages(g, key)
 	page.asOf:SetText(ages and L.AS_OF:format(UI.Ago(now - ages.any)) or "")
 	local stats = Character.Stats(d, row.class)
 	for i, s in ipairs(page.stats) do
 		local st = stats and stats[i]
 		s.label:SetText(st and F.Caps(st[1]) or "")
-		s.value:SetText(st and (st[2] and (st[3] and ("%.1f%%"):format(st[2]) or tostring(st[2])) or L.UNKNOWN) or "")
+		s.value:SetText(st and (st[2] and (st[3] and ("%.1f%%"):format(st[2]) or tostring(st[2])) or F.Unknown()) or "")
 	end
 
 	local has = row.hasAddon
@@ -235,7 +235,7 @@ function Character.Refresh()
 	local trees = Character.Talents(d)
 	local total = 0
 	for _, t in ipairs(trees) do total = total + t.p end
-	page.talentSum:SetText(Character.TalentText(d) or (has and L.UNKNOWN or ""))
+	page.talentSum:SetText(Character.TalentText(d) or (has and F.Unknown() or ""))
 	page.talentHead:SetShown(has)
 	page.talentHead.rule:SetShown(has)
 	for i, slot in ipairs(page.trees) do
@@ -256,7 +256,7 @@ function Character.Refresh()
 	for i, slot in ipairs(page.profs) do
 		local p = profs[i]
 		slot.name:SetText(p and p.n or "")
-		slot.value:SetText(p and ("%s/%s"):format(tostring(p.r or "?"), tostring(p.m or "?")) or "")
+		slot.value:SetText(p and ("%s/%s"):format(p.r and tostring(p.r) or F.Unknown(), p.m and tostring(p.m) or F.Unknown()) or "")
 		local rank = p and g and Character.ProfRank(g.recs, key, p)
 		slot.rank:SetText(rank and ("#%d"):format(rank) or "")
 		slot.bar:SetShown(p ~= nil)
