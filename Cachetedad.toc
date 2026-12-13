@@ -19,10 +19,11 @@ Events.lua
 Index.lua
 Missing.lua
 Browse.lua
+Character.lua
 Theme.lua
 Widgets.lua
 UI.lua
-Character.lua
+CharacterPanel.lua
 RosterPanel.lua
 SearchPanel.lua
 MissingPanel.lua
