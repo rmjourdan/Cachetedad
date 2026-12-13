@@ -37,6 +37,15 @@ function F.Empty(parent, body, width)
 	return fs
 end
 
+-- Upper case for labels. The client's string.upper leaves UTF-8 letters alone, so the accented
+-- Latin-1 letters (á é í ó ú ñ ü ...: bytes C3 A0-BE) get their capitals here (C3 80-9E).
+function F.Caps(text)
+	return (tostring(text):upper():gsub("\195([\160-\190])", function(c)
+		if c == "\183" then return nil end   -- the division sign has no capital
+		return "\195" .. string.char(c:byte() - 32)
+	end))
+end
+
 -- Colours a font string by role.
 function F.Tint(fs, role)
 	fs:SetTextColor(Theme.RGB(role))
@@ -79,17 +88,17 @@ end
 
 -- A one-pixel line in the hairline colour.
 function F.Rule(parent)
-	local hair = parent:CreateTexture(nil, "ARTWORK")
-	hair:SetHeight(1)
-	Theme.OnRepaint(function() hair:SetColorTexture(Theme.RGBA("hairline")) end)
-	return hair
+	local line = parent:CreateTexture(nil, "ARTWORK")
+	line:SetHeight(1)
+	Theme.OnRepaint(function() line:SetColorTexture(Theme.RGBA("hairline")) end)
+	return line
 end
 
 -- A small grey uppercase label at (x, y) of anchor, a hairline after it up to rightEdge.
 -- The line hangs from the label alone, so it stays on the label's line.
 function F.SectionHead(parent, anchor, text, x, y, rightEdge)
 	local t = F.Text(parent, "caption", "LEFT")
-	t:SetText(text:upper())
+	t:SetText(F.Caps(text))
 	t:SetPoint("TOPLEFT", anchor, "TOPLEFT", x, y)
 	t.rule = F.Rule(parent)
 	t.rule:SetWidth(math.max(1, rightEdge - x - t:GetStringWidth() - SIZE.pad))
@@ -102,7 +111,7 @@ end
 F.labels = {}
 function F.LabelAbove(control, text, width)
 	local t = F.Text(control:GetParent(), "caption", "LEFT", width or control:GetWidth())
-	t:SetText(text:upper())
+	t:SetText(F.Caps(text))
 	t:SetPoint("BOTTOMLEFT", control, "TOPLEFT", 1, SIZE.gapSmall)
 	control.caption = t
 	F.labels[#F.labels + 1] = t
@@ -456,7 +465,7 @@ end
 -- plus / minus toggle and a gold head.
 ---------------------------------------------------------------------------
 function F.Row(parent, rightClick)
-	local row = CreateFrame("Button", nil, parent)   -- one row of a list
+	local row = CreateFrame("Button", nil, parent)
 	if rightClick then row:RegisterForClicks("LeftButtonUp", "RightButtonUp") else row:RegisterForClicks("LeftButtonUp") end
 	row:SetHighlightTexture(ART.hover, "ADD")
 	return row
@@ -574,7 +583,7 @@ function F.RowsIn(height, rowH) return math.floor(height / (rowH or SIZE.row)) e
 -- The window: one frame (ButtonFrameTemplate: portrait, title, close button, inset; else the basic
 -- template), everything inside it. .Inset is the body every list lives in, .strip the filter strip
 -- above the body (two lines), .footer the line under the body. place: a table that keeps the
--- position (point, x, y) between sessions.
+-- position (point, relative point, x, y) between sessions.
 ---------------------------------------------------------------------------
 function F.Window(name, title, portrait, place)
 	local ok, f = pcall(CreateFrame, "Frame", name, UIParent, "ButtonFrameTemplate")
@@ -589,7 +598,7 @@ function F.Window(name, title, portrait, place)
 	local function restore()
 		f:ClearAllPoints()
 		if place and type(place.point) == "string" and type(place.x) == "number" and type(place.y) == "number" then
-			f:SetPoint(place.point, UIParent, place.point, place.x, place.y)
+			f:SetPoint(place.point, UIParent, type(place.relative) == "string" and place.relative or place.point, place.x, place.y)
 		else
 			f:SetPoint("CENTER", UIParent, "CENTER", 0, 40)
 		end
@@ -598,8 +607,10 @@ function F.Window(name, title, portrait, place)
 	f:SetScript("OnDragStart", function(self) self:StartMoving() end)
 	f:SetScript("OnDragStop", function(self)
 		self:StopMovingOrSizing()
-		local point, _, _, x, y = self:GetPoint(1)
-		if place and point and x and y then place.point, place.x, place.y = point, math.floor(x + 0.5), math.floor(y + 0.5) end
+		local point, _, relative, x, y = self:GetPoint(1)
+		if place and point and x and y then
+			place.point, place.relative, place.x, place.y = point, relative or point, math.floor(x + 0.5), math.floor(y + 0.5)
+		end
 	end)
 	if _G.ButtonFrameTemplate_HideButtonBar then ns.Call(ButtonFrameTemplate_HideButtonBar, f) end
 	F.Title(f, title)
@@ -718,7 +729,7 @@ function F.MinimapButton(name, icon, place, onClick, onEnter)
 		b:SetPoint("CENTER", Minimap, "CENTER", 80 * math.cos(rad), 80 * math.sin(rad))
 	end
 	onEdge()
-	b:SetScript("OnClick", function(self, button) onClick(self, button) end)
+	b:SetScript("OnClick", onClick)
 	b:SetScript("OnDragStart", function(self)
 		if self:GetParent() ~= Minimap then return end
 		-- follows the cursor only while dragged
@@ -731,7 +742,7 @@ function F.MinimapButton(name, icon, place, onClick, onEnter)
 		end)
 	end)
 	b:SetScript("OnDragStop", function(self) self:SetScript("OnUpdate", nil) end)
-	b:SetScript("OnEnter", function(self)   -- its tooltip
+	b:SetScript("OnEnter", function(self)
 		F.Tip(self, "ANCHOR_LEFT")
 		onEnter(self)
 		GameTooltip:Show()

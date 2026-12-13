@@ -77,7 +77,7 @@ end
 -- A small grey uppercase label.
 local function caption(parent, text)
 	local t = F.Text(parent, "caption", "LEFT")
-	t:SetText(text:upper())
+	t:SetText(F.Caps(text))
 	return t
 end
 
@@ -220,7 +220,7 @@ function Character.Refresh()
 	local stats = Character.Stats(d, row.class)
 	for i, s in ipairs(page.stats) do
 		local st = stats and stats[i]
-		s.label:SetText(st and st[1]:upper() or "")
+		s.label:SetText(st and F.Caps(st[1]) or "")
 		s.value:SetText(st and (st[2] and (st[3] and ("%.1f%%"):format(st[2]) or tostring(st[2])) or L.UNKNOWN) or "")
 	end
 

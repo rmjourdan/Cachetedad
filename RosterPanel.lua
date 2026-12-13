@@ -98,7 +98,7 @@ local function memberTip(row)
 		F.TipLine(L.DATA_NO_ADDON, "dim")
 	else
 		F.TipLine(" ")
-		F.TipLine(L.DATA_HEAD:upper(), "dim")
+		F.TipLine(F.Caps(L.DATA_HEAD), "dim")
 		local function age(label, text, at)
 			F.TipPair(text and (label .. ": " .. text) or label, type(at) == "number" and UI.Ago(now - at) or L.DATA_NONE, "soft", "dim")
 		end
