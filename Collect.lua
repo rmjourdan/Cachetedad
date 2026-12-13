@@ -349,30 +349,34 @@ local function idFrom(link, kind)
 end
 
 -- The classic trade-skill window (GetNumTradeSkills): a recipe is its spell id from the recipe
--- link when the client gives one, else 0, plus the crafted item id.
+-- link when the client gives one, else 0, plus the crafted item id. partial: some row had not
+-- loaded yet.
 local function readClassic()
 	local name = ns.Clean(ns.Call(_G.GetTradeSkillLine))
-	local x = {}
+	local x, partial = {}, nil
 	for i = 1, ns.Call(_G.GetNumTradeSkills) or 0 do
 		local skillName, kind = ns.Call(_G.GetTradeSkillInfo, i)
+		if not skillName then partial = true end
 		if skillName and kind ~= "header" and kind ~= "subheader" and #x < MAX_RECIPES * 2 then
 			local spell = idFrom(ns.Call(_G.GetTradeSkillRecipeLink, i), "enchant") or 0
 			local item = idFrom(ns.Call(_G.GetTradeSkillItemLink, i), "item") or 0
 			if spell > 0 or item > 0 then x[#x + 1] = spell; x[#x + 1] = item end
 		end
 	end
-	return name, x
+	return name, x, partial
 end
 
 -- The C_TradeSkillUI window: recipe ids are spell ids; the schematic names the crafted item.
+-- partial: the client had no info yet for some recipe id it listed.
 local function readModern(T)
 	local name = Collect.OpenProfession()
 	local ids = ns.Call(T.GetAllRecipeIDs) or ns.Call(T.GetFilteredRecipeIDs) or {}
 	-- c: the trade-skill category id of each recipe (0 = none), a number every client shares
 	-- whatever its language; cn: { id, name, ... } names for clients that cannot look an id up.
-	local x, c, cn, named = {}, {}, {}, {}
+	local x, c, cn, named, partial = {}, {}, {}, {}, nil
 	for _, id in ipairs(type(ids) == "table" and ids or {}) do
 		local info = ns.Call(T.GetRecipeInfo, id)
+		if type(info) ~= "table" then partial = true end
 		if type(info) == "table" and info.learned and #x < MAX_RECIPES * 2 then
 			local sch = ns.Call(T.GetRecipeSchematic, id, false)
 			x[#x + 1] = id
@@ -389,7 +393,7 @@ local function readModern(T)
 		end
 	end
 	if not next(named) then c, cn = nil, nil end
-	return name, x, c, cn
+	return name, x, c, cn, partial
 end
 
 local ENCHANTING = 333   -- skill line id of Enchanting, the only profession using the craft window
@@ -450,7 +454,7 @@ end
 
 -- Scan attempts persist per character: scans[charKey][profession or ""] = { at, n, api, result }.
 -- An unsuccessful attempt never overwrites an earlier successful one.
-local function scanned(api, result, name, x, c, cn)
+local function scanned(api, result, name, x, c, cn, partial)
 	local n = x and #x / 2 or 0
 	if result ~= "linked" and ns.db and ns.me then
 		ns.db.scans = ns.db.scans or {}
@@ -465,7 +469,7 @@ local function scanned(api, result, name, x, c, cn)
 		if result == "ok" and mine[""] and mine[""].api == api then mine[""] = nil end
 	end
 	if result ~= "ok" then return nil end
-	return name, x, c, cn
+	return name, x, c, cn, partial
 end
 
 -- Returns profession name and the flat recipe list of the open window, or nil. Forever keeps the
@@ -476,19 +480,19 @@ function Collect.ReadTradeSkill()
 	if T and (ns.Call(T.IsTradeSkillLinked) or ns.Call(T.IsTradeSkillGuild) or ns.Call(T.IsNPCCrafting)) then
 		return scanned("trade", "linked")
 	end
-	local api, name, x, c, cn = "trade-classic", nil, nil, nil, nil
-	if _G.GetNumTradeSkills then name, x = readClassic() end
+	local api, name, x, c, cn, partial = "trade-classic", nil, nil, nil, nil, nil
+	if _G.GetNumTradeSkills then name, x, partial = readClassic() end
 	local modern = T and (T.GetAllRecipeIDs or T.GetFilteredRecipeIDs)
 	if modern and (not x or #x == 0) then
-		local mName, mx, mc, mcn = readModern(T)
-		if mx and #mx > 0 then api, x, c, cn = "trade-modern", mx, mc, mcn end
+		local mName, mx, mc, mcn, mPartial = readModern(T)
+		if mx and #mx > 0 then api, x, c, cn, partial = "trade-modern", mx, mc, mcn, mPartial end
 		if not validName(name) then name = mName end
 	end
 	if not validName(name) then return scanned(api, "noname", nil, x) end
 	-- the recipes this character still lacks, when the client lists them (Missing.lua)
 	if modern and ns.Missing then ns.Missing.Capture(name) end
 	if not x or #x == 0 then return scanned(api, "empty", name, x) end
-	return scanned(api, "ok", name, x, c, cn)
+	return scanned(api, "ok", name, x, c, cn, partial)
 end
 
 -- The classic craft window (Enchanting): a recipe is its enchant spell and/or its crafted item
@@ -499,9 +503,10 @@ function Collect.ReadCraft()
 	local name = ns.Clean(ns.Call(_G.GetCraftDisplaySkillLine))
 	if not validName(name) then name = ns.Clean(ns.Call(_G.GetCraftName)) end
 	if not validName(name) then name = skillLines()[ENCHANTING] end
-	local x = {}
+	local x, partial = {}, nil
 	for i = 1, ns.Call(_G.GetNumCrafts) or 0 do
 		local craftName, _, kind = ns.Call(_G.GetCraftInfo, i)
+		if not craftName then partial = true end
 		if craftName and kind ~= "header" and #x < MAX_RECIPES * 2 then
 			local link = ns.Call(_G.GetCraftItemLink, i)
 			local spell = idFrom(link, "enchant") or idFrom(ns.Call(_G.GetCraftRecipeLink, i), "enchant") or 0
@@ -511,7 +516,7 @@ function Collect.ReadCraft()
 	end
 	if not validName(name) then return scanned("craft", "noname", nil, x) end
 	if #x == 0 then return scanned("craft", "empty", name, x) end
-	return scanned("craft", "ok", name, x)
+	return scanned("craft", "ok", name, x, nil, nil, partial)
 end
 
 -- Record format: d = { v = 2, pr = { { n, at, x, c, cn } } }. v and the optional c / cn (recipe
@@ -519,12 +524,37 @@ end
 -- reads a record without them by deriving groups from the crafted item.
 local RECORD_VERSION = 2
 
-function Collect.PublishRecipes(name, x, c, cn)
+-- A read made while some recipe info had not loaded yet can add recipes but never drop one: the
+-- previous list's recipes come first, in their order, then the new ones. x / c as in a read; old
+-- the previous entry of the same profession. Returns the merged x, c.
+local function unionRecipes(old, x, c)
+	local ox, oc = type(old.x) == "table" and old.x or {}, type(old.c) == "table" and old.c or nil
+	local cat, seen, nx, nc = {}, {}, {}, (c or oc) and {} or nil
+	for i = 1, #x - 1, 2 do cat[tostring(x[i]) .. ":" .. tostring(x[i + 1])] = c and c[(i + 1) / 2] end
+	local function add(spell, item, ct)
+		local id = tostring(spell) .. ":" .. tostring(item)
+		if seen[id] or #nx >= MAX_RECIPES * 2 then return end
+		seen[id] = true
+		local n = #nx
+		nx[n + 1], nx[n + 2] = spell, item
+		if nc then nc[#nc + 1] = cat[id] or ct or 0 end
+	end
+	for i = 1, #ox - 1, 2 do add(ox[i], ox[i + 1], oc and oc[(i + 1) / 2]) end
+	for i = 1, #x - 1, 2 do add(x[i], x[i + 1]) end
+	return nx, nc
+end
+
+function Collect.PublishRecipes(name, x, c, cn, partial)
 	if not (ns.ready and validName(name)) then return end
 	local g = ns.GuildDB()
 	local old = g and g.recs.r[ns.me.key]
 	local known = {}
 	for _, p in ipairs(Collect.Professions()) do known[p.n] = true end
+	if partial then
+		for _, e in ipairs(old and type(old.d) == "table" and type(old.d.pr) == "table" and old.d.pr or {}) do
+			if type(e) == "table" and e.n == name then x, c = unionRecipes(e, x, c); cn = cn or e.cn end
+		end
+	end
 	local pr = { { n = name, at = ns.Now(), x = x, c = c, cn = cn } }
 	for _, e in ipairs(old and type(old.d) == "table" and type(old.d.pr) == "table" and old.d.pr or {}) do
 		-- keep the other professions we still have (unlearned ones drop out)

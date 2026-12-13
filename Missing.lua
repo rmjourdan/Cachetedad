@@ -218,9 +218,10 @@ function Missing.Capture(prof)
 	if not (T and ns.db and ns.me and type(prof) == "string" and prof ~= "") then return end
 	local ids = ns.Call(T.GetAllRecipeIDs)
 	if type(ids) ~= "table" then return end
-	local list, infos, learnedNames, unlearnedNames = {}, {}, {}, {}
+	local list, infos, learnedNames, unlearnedNames, unread = {}, {}, {}, {}, {}
 	for _, id in ipairs(ids) do
 		local info = ns.Call(T.GetRecipeInfo, id)
+		if type(info) ~= "table" then unread[id] = true end
 		if type(info) == "table" then
 			infos[#infos + 1] = { id, info }
 			local n = named(info.name)
@@ -240,11 +241,18 @@ function Missing.Capture(prof)
 				w = (n and not learnedNames[n] and unlearnedNames[n] > 1) and 1 or nil, c = type(c) == "number" and c > 0 and c or nil }
 		end
 	end
-	ns.db.missing = ns.db.missing or {}
-	local mine = ns.db.missing[ns.me.key] or {}
+	if type(ns.db.missing) ~= "table" then ns.db.missing = {} end
+	local mine = ns.db.missing[ns.me.key]
+	if type(mine) ~= "table" then mine = {} end
 	ns.db.missing[ns.me.key] = mine
+	local prev = type(mine[prof]) == "table" and type(mine[prof].list) == "table" and mine[prof].list or nil
+	-- a recipe the client has no info for yet (the window is still loading) keeps what the last
+	-- read said about it, so a partial answer never drops a row
+	for _, e in ipairs(prev or {}) do
+		if type(e) == "table" and unread[e.s] and #list < MAX_MISSING then list[#list + 1] = e end
+	end
 	-- an empty answer after a full one is a window still loading, not every recipe learned
-	if #list == 0 and mine[prof] and #mine[prof].list > 0 then return end
+	if #list == 0 and prev and #prev > 0 then return end
 	mine[prof] = { at = ns.Now(), list = list }
 end
 
