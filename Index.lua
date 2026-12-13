@@ -177,7 +177,8 @@ function Index.SpellCrafters(spell) return spells[spell] end
 ---------------------------------------------------------------------------
 local MAX_NAMES = 4
 
--- people: array of { name, online, n }; online first, then most, then name.
+-- people: array of { name, online (a boolean: the comparator needs one), n }; online first, then most,
+-- then name.
 local function joinNames(people, withCount)
 	table.sort(people, function(a, b)
 		if a.online ~= b.online then return a.online end
@@ -203,7 +204,7 @@ function Index.TooltipLines(itemID, nameOf, online, skip)
 	if t then
 		local people = {}
 		for key, e in pairs(t) do
-			if key ~= skip then people[#people + 1] = { name = nameOf(key), online = online(key), n = e.b + e.k + e.e } end
+			if key ~= skip then people[#people + 1] = { name = nameOf(key), online = online(key) and true or false, n = e.b + e.k + e.e } end
 		end
 		if #people > 0 then have = L.TIP_HAVE:format(joinNames(people, true)) end
 	end
@@ -211,7 +212,7 @@ function Index.TooltipLines(itemID, nameOf, online, skip)
 	if c then
 		local people = {}
 		for key in pairs(c) do   -- our own recipes count here: "can I craft it?" is the question
-			people[#people + 1] = { name = nameOf(key), online = online(key), n = 0 }
+			people[#people + 1] = { name = nameOf(key), online = online(key) and true or false, n = 0 }
 		end
 		if #people > 0 then craft = L.TIP_CRAFT:format(joinNames(people, false)) end
 	end

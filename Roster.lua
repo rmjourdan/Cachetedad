@@ -149,14 +149,14 @@ function Roster.Rows()
 end
 
 function Roster.IsOnline(key)
-	return Roster.online and Roster.online[key] or false
+	return Roster.online ~= nil and Roster.online[key] == true
 end
 
 ns.On("GUILD_ROSTER_UPDATE", function()
 	ns.Debounce("rosterRead", 0.5, function()
 		Roster.members = Roster.ReadNative()
 		local on = {}
-		for _, m in ipairs(Roster.members) do if m.online then on[m.key] = m.whisper end end
+		for _, m in ipairs(Roster.members) do if m.online then on[m.key] = true end end
 		Roster.online = on
 		ns.Fire("HMD_ROSTER")
 	end)

@@ -6,7 +6,9 @@ local function online(key) return ns.Roster.IsOnline(key) end
 
 local function addLines(tooltip, itemID)
 	if type(itemID) ~= "number" or not ns.ready then return end
-	local lines = ns.Index.TooltipLines(itemID, ns.UI.NameOf, online, ns.me and ns.me.key)
+	-- This runs inside the client's tooltip code on every item hovered: an error of ours is
+	-- counted for /kht diag (apiError, lastApiError) and the tooltip simply goes without our lines.
+	local lines = ns.Call(ns.Index.TooltipLines, itemID, ns.UI.NameOf, online, ns.me and ns.me.key)
 	if not lines then return end
 	if lines.have then tooltip:AddLine(lines.have, 0.4, 0.8, 1, true) end
 	if lines.craft then tooltip:AddLine(lines.craft, 0.4, 0.8, 1, true) end
