@@ -218,16 +218,24 @@ function Missing.Capture(prof)
 	if not (T and ns.db and ns.me and type(prof) == "string" and prof ~= "") then return end
 	local ids = ns.Call(T.GetAllRecipeIDs)
 	if type(ids) ~= "table" then return end
-	local list, infos, learnedNames, unlearnedNames, unread = {}, {}, {}, {}, {}
+	local list, infos, learnedNames, unlearnedNames, answered = {}, {}, {}, {}, {}
 	for _, id in ipairs(ids) do
 		local info = ns.Call(T.GetRecipeInfo, id)
-		if type(info) ~= "table" then unread[id] = true end
+		if type(info) == "table" and type(info.learned) == "boolean" then answered[id] = true end
 		if type(info) == "table" then
 			infos[#infos + 1] = { id, info }
 			local n = named(info.name)
 			if n and info.learned == true then learnedNames[n] = true end
 			if n and info.learned == false then unlearnedNames[n] = (unlearnedNames[n] or 0) + 1 end
 		end
+	end
+	local mine = ns.TableIn(ns.TableIn(ns.db, "missing"), ns.me.key)
+	local prev = type(mine[prof]) == "table" and type(mine[prof].list) == "table" and mine[prof].list or nil
+	-- a recipe this read did not answer for (not listed, or no learned / not learned yet: the id
+	-- list may be short, the window still loading) keeps what the last read said about it, and
+	-- comes first, so a partial answer never drops a row, not even at the cap
+	for _, e in ipairs(prev or {}) do
+		if type(e) == "table" and not answered[e.s] and #list < MAX_MISSING then list[#list + 1] = e end
 	end
 	for _, p in ipairs(infos) do
 		local id, info = p[1], p[2]
@@ -240,13 +248,6 @@ function Missing.Capture(prof)
 				n = n, t = type(t) == "number" and t > 0 and t or nil, v = (n and learnedNames[n]) and 1 or nil,
 				w = (n and not learnedNames[n] and unlearnedNames[n] > 1) and 1 or nil, c = type(c) == "number" and c > 0 and c or nil }
 		end
-	end
-	local mine = ns.TableIn(ns.TableIn(ns.db, "missing"), ns.me.key)
-	local prev = type(mine[prof]) == "table" and type(mine[prof].list) == "table" and mine[prof].list or nil
-	-- a recipe the client has no info for yet (the window is still loading) keeps what the last
-	-- read said about it, so a partial answer never drops a row
-	for _, e in ipairs(prev or {}) do
-		if type(e) == "table" and unread[e.s] and #list < MAX_MISSING then list[#list + 1] = e end
 	end
 	-- an empty answer after a full one is a window still loading, not every recipe learned
 	if #list == 0 and prev and #prev > 0 then return end
