@@ -537,7 +537,7 @@ function Missing.Rows(list, closed, open)
 	end
 	if #order <= 1 then return list end
 	table.sort(order, function(a, b)
-		local oa, ob = ns.Browse.IsOther(a.id), ns.Browse.IsOther(b.id)
+		local oa, ob = ns.Browse.IsLast(a), ns.Browse.IsLast(b)
 		if oa ~= ob then return ob end
 		return a.label < b.label
 	end)

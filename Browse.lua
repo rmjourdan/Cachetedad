@@ -79,7 +79,8 @@ end
 -- is "other" / -1 when the fallback is among them, else the smallest key, whatever the order
 -- the entries come in (ids are saved: open / closed groups, the category filter).
 local function isOther(id) return id == "other" or id == -1 end
-Browse.IsOther = isOther
+-- Listed after every other group: the fallback, or a group the client itself calls "Other".
+function Browse.IsLast(g) return isOther(g.id) or g.label == L.CAT_OTHER end
 function Browse.GroupFor(map, key, label)
 	local g = map[label]
 	if not g then
@@ -206,7 +207,7 @@ local function ordered(subs)
 	local list = {}
 	for _, g in pairs(subs) do list[#list + 1] = g end
 	table.sort(list, function(a, b)
-		local oa, ob = isOther(a.id), isOther(b.id)
+		local oa, ob = Browse.IsLast(a), Browse.IsLast(b)
 		if oa ~= ob then return ob end
 		return a.label < b.label
 	end)
@@ -335,10 +336,16 @@ function Browse.Accept(r, state, online, names)
 		if top ~= "p:" .. prof then return false end
 		if not sub then return true end
 		local e = Index.Professions()[prof] and Index.Professions()[prof][rkey]
-		return e ~= nil and sub == "p:" .. prof .. "/" .. (Browse.RecipeKind(e, names))
+		if not e then return false end
+		-- the subgroup the recipe is shown in (several kinds can share it, Browse.GroupFor)
+		local key, label = Browse.RecipeKind(e, names)
+		local g = profGroups(prof, names)[label]
+		return sub == "p:" .. prof .. "/" .. (g and g.id or key)
 	end
 	if cat == "items" then return true end
-	return cat == "c:" .. Browse.ItemClass(r.item).id
+	local c = Browse.ItemClass(r.item)
+	local g = itemGroups()[c.label]
+	return cat == "c:" .. (g and g.id or c.id)
 end
 
 function Browse.Label(value, options, default)
