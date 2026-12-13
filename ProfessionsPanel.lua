@@ -121,30 +121,30 @@ end
 
 local function build(panel, f)
 	local strip, body = f.strip, f.Inset
-	-- strip: the chosen profession's icon and name over the right list, the skill filter on line 2
-	-- at the right edge. The left list needs no label of its own: its Crafting / Gathering /
+	-- strip, one line: the chosen profession's icon, name and count over the right list, the skill
+	-- filter at the right edge. The left list needs no label of its own: its Crafting / Gathering /
 	-- Secondary heads say what it holds.
 	titleIcon = F.NewIcon(panel, 22)
 	titleIcon:SetPoint("TOPLEFT", strip, "TOPLEFT", RIGHT_X - 66, -SIZE.labelRow)
-	title = F.Text(panel, "title", "LEFT", 300)
+	title = F.Text(panel, "title", "LEFT", 200)
 	title:SetPoint("LEFT", titleIcon, "RIGHT", SIZE.pad, 0)
-	subtitle = F.Text(panel, "caption", "LEFT", 200)
+	subtitle = F.Text(panel, "caption", "LEFT", 150)
 	subtitle:SetPoint("LEFT", title, "RIGHT", 10, 0)
 	skillBtn = F.Dropdown(panel, L.SKILL_ALL, 120, function(self)
 		local opts = {}
 		for _, v in ipairs(LEVELS) do opts[#opts + 1] = { value = v, label = L.SKILL_MIN:format(v) } end
 		F.Choose(self, L.SKILL_ALL, opts, function() return minSkill end, function(v) minSkill = v; UI.Refresh() end)
 	end)
-	F.InStrip(skillBtn, strip, 2, 0, true)
+	F.InStrip(skillBtn, strip, 1, 0, true)
 	F.LabelAbove(skillBtn, L.COL_SKILL)
 
-	profList = F.List(panel, "CachetedadProfList", F.RowsIn(380), buildProfRow, PROF_RENDER)
+	profList = F.List(panel, "CachetedadProfList", F.RowsIn(420), buildProfRow, PROF_RENDER)
 	profList.frame:SetPoint("TOPLEFT", body, "TOPLEFT", SIZE.gap, -SIZE.gap)
 	profList.frame:SetPoint("BOTTOMRIGHT", body, "BOTTOMLEFT", LEFT_W, SIZE.gap)
 
 	F.Headers(panel, body, RIGHT_X + SIZE.pad, -4, { { key = "name", label = L.COL_CHAR, w = 174 }, { key = "skill", label = L.COL_SKILL, w = 195 },
 		{ key = "src", label = L.COL_SOURCE, w = 75 }, { key = "seen", label = L.COL_SEEN, w = 100 } })
-	memberList = F.List(panel, "CachetedadProfMembers", F.RowsIn(360), buildMemberRow, fillMemberRow)
+	memberList = F.List(panel, "CachetedadProfMembers", F.RowsIn(400), buildMemberRow, fillMemberRow)
 	memberList.frame:SetPoint("TOPLEFT", body, "TOPLEFT", RIGHT_X, SIZE.listTop)
 	memberList.frame:SetPoint("BOTTOMRIGHT", body, "BOTTOMRIGHT", -SIZE.gap, SIZE.gap)
 	empty = F.Text(panel, "empty", "LEFT", 500)
@@ -153,7 +153,7 @@ local function build(panel, f)
 	UI.profs = { titleIcon = titleIcon, profList = profList, memberList = memberList, title = title, subtitle = subtitle, skillBtn = skillBtn, empty = empty }
 end
 
-UI.AddPanel("profs", L.TAB_PROFS, build, refresh)
+UI.AddPanel("profs", L.TAB_PROFS, build, refresh, 1)   -- everything on the strip's first line
 
 -- /kht profesiones: open the tab.
 ns.commands.profesiones = function() UI.Open("profs") end

@@ -227,6 +227,12 @@ function Character.Refresh()
 	end
 
 	local has = row.hasAddon
+	-- the footer says only what this page offers: items to point at, previous / next when shown
+	local hints = {}
+	if has and d.g then hints[#hints + 1] = L.CHAR_HINT_ITEM end
+	if index ~= nil and #rows > 1 then hints[#hints + 1] = L.CHAR_HINT_STEP end
+	local f = UI.Frame()
+	if f then f.footer:SetText(table.concat(hints, "  -  ")) end
 	page.noAddon:SetShown(not has)
 	local gear = Character.Gear(d)
 	for slot, b in pairs(page.gear) do

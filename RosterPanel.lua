@@ -53,7 +53,7 @@ local function refresh(_, f)
 	profBtn:SetText(filter.prof or L.ALL_PROFS)
 	modeChips.Select(filter.mode)
 	headers.Update()
-	f.footer:SetText(ns.Character.Shown() and L.CHAR_FOOTER or L.CLICK_ROW)
+	if not ns.Character.Shown() then f.footer:SetText(L.CLICK_ROW) end   -- the page writes its own
 	ns.Character.Refresh()
 end
 
