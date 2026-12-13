@@ -629,6 +629,13 @@ function F.InStrip(control, strip, line, x, fromRight)
 	return control
 end
 
+-- Puts a line of text on line 1 or 2 of the strip, centred on that line's controls.
+function F.InStripText(fs, strip, line, x)
+	fs:ClearAllPoints()
+	fs:SetPoint("TOPLEFT", strip, "TOPLEFT", x, -(line - 1) * SIZE.line - 5)
+	return fs
+end
+
 function F.Title(f, text)
 	if f.SetTitle then f:SetTitle(text)
 	elseif f.TitleText then f.TitleText:SetText(text)
