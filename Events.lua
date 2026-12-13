@@ -163,7 +163,12 @@ function Events.SeeInventory(data, bankOpen)
 	if not (ns.db and ns.me) then return end
 	local epics = ns.TableIn(ns.db, "epics")
 	local seen = epics[ns.me.key]
-	if type(seen) ~= "table" or type(seen.ids) ~= "table" or type(seen.n) ~= "number" then seen = nil end   -- a damaged set starts over
+	if type(seen) ~= "table" or type(seen.ids) ~= "table" then seen = nil   -- a damaged set starts over
+	elseif type(seen.n) ~= "number" then   -- only its count is damaged: count the ids again, keep them
+		local n = 0
+		for _ in pairs(seen.ids) do n = n + 1 end
+		seen.n = n
+	end
 	local first = seen == nil
 	seen = seen or { n = 0, ids = {} }
 	epics[ns.me.key] = seen

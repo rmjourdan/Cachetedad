@@ -29,9 +29,9 @@ local fallback = { closed = {} }
 local function state()
 	local c = ns.db and ns.me and ns.db.chars[ns.me.key]
 	if type(c) ~= "table" then return fallback end
-	c.missing = c.missing or {}
-	c.missing.closed = c.missing.closed or {}
-	return c.missing
+	local m = ns.TableIn(c, "missing")   -- a saved branch of another type starts over
+	ns.TableIn(m, "closed")
+	return m
 end
 
 local function itemName(id)
@@ -158,7 +158,7 @@ local function refresh(_, f)
 		headers.Relayout()
 		layout = layout + 1
 	end
-	local closed = st.prof and st.closed[st.prof] or {}
+	local closed = st.prof and type(st.closed[st.prof]) == "table" and st.closed[st.prof] or {}
 	list:SetData(Missing.Rows(shown, closed, query ~= ""), st.reset)
 	st.reset = nil
 	headers.Update()
@@ -244,8 +244,7 @@ local function buildRow(parent)
 		if not r then return end
 		if r.kind == "group" then
 			local st = state()
-			st.closed[st.prof] = st.closed[st.prof] or {}
-			st.closed[st.prof][r.id] = r.open or nil
+			ns.TableIn(st.closed, st.prof)[r.id] = r.open or nil
 			UI.Sound(r.open and "IG_MAINMENU_OPTION_CHECKBOX_OFF" or "IG_MAINMENU_OPTION_CHECKBOX_ON")
 			UI.Refresh()
 			return

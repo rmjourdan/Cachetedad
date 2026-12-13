@@ -181,9 +181,7 @@ end
 local function confirm(g, coll, key, rev)
 	local mine = g.recs[coll] and g.recs[coll][key]
 	if not (mine and rev == mine.rev) then return end
-	g.conf = g.conf or {}
-	g.conf[key] = g.conf[key] or {}
-	g.conf[key][coll] = ns.Now()
+	ns.TableIn(ns.TableIn(g, "conf"), key)[coll] = ns.Now()   -- a saved branch of another type starts over
 end
 
 -- When our copy of key's coll record was last known to be current: own records now, else the
@@ -192,7 +190,7 @@ function Sync.AsOf(g, coll, key)
 	local rec = g and g.recs[coll] and g.recs[coll][key]
 	if not rec then return nil end
 	if ns.me and key == ns.me.key then return ns.Now() end
-	local c = g.conf and g.conf[key] and g.conf[key][coll]
+	local c = type(g.conf) == "table" and type(g.conf[key]) == "table" and g.conf[key][coll]
 	return math.max(rec.at, type(c) == "number" and c or 0)
 end
 
