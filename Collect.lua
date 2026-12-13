@@ -294,13 +294,18 @@ end
 
 local bankOpen = false
 
+-- withBank: read the bank too, when it is still open by the time this runs (a timer or a combat
+-- delay can outlast it, and a closed bank reads as empty). Otherwise the last bank read and its
+-- time carry over, when they have the right shape.
 function Collect.PublishInventory(withBank)
 	if not ns.ready then return end
 	local g = ns.GuildDB()
 	local old = g and g.recs.i[ns.me.key]
 	local d = old and type(old.d) == "table" and old.d or {}
-	local data = { b = flatten(scanContainers(Collect.BagIds())), e = Collect.Worn(), k = d.k, ka = d.ka }
-	if withBank then
+	local k, ka = d.k, d.ka
+	if type(k) ~= "table" or (ka ~= nil and type(ka) ~= "number") then k, ka = nil, nil end
+	local data = { b = flatten(scanContainers(Collect.BagIds())), e = Collect.Worn(), k = k, ka = ka }
+	if withBank and bankOpen then
 		data.k = flatten(scanContainers(Collect.BankIds()))
 		data.ka = ns.Now()
 	end

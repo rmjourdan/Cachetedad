@@ -152,7 +152,7 @@ function Events.SeeInventory(data, bankOpen)
 	seen = seen or { n = 0, ids = {} }
 	ns.db.epics[ns.me.key] = seen
 	for _, list in ipairs({ data.b, data.e, data.k }) do
-		for i = 1, #(list or {}) - 1, 2 do
+		for i = 1, (type(list) == "table" and #list or 0) - 1, 2 do
 			local item = list[i]
 			if type(item) == "number" and not seen.ids[item] then
 				local q = quality(item)
