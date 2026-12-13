@@ -86,11 +86,14 @@ function Sync.Hash(v)
 end
 
 -- Sets our own record for coll; returns the new record when the content changed, else nil.
+-- The saved signature counts only while the stored record still matches it: a version before
+-- 0.5.1 could store a newer copy of this character's record (played elsewhere) under an
+-- unchanged signature, and that copy must be corrected once.
 function Sync.SetOwn(g, coll, key, data, now)
 	local sk = coll .. ":" .. key
 	local hash = Sync.Hash(data)
 	local have = g.recs[coll][key]
-	if have and g.sigs[sk] == hash then return nil end
+	if have and g.sigs[sk] == hash and Sync.Hash(have.d) == hash then return nil end
 	local rec = { rev = (have and have.rev or 0) + 1, at = now, d = data }
 	g.recs[coll][key] = rec
 	g.sigs[sk] = hash
