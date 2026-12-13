@@ -29,7 +29,7 @@ RosterPanel.lua
 SearchPanel.lua
 MissingPanel.lua
 ProfessionsPanel.lua
-Feed.lua
+NewsPanel.lua
 Minimap.lua
 Tooltip.lua
 Versions.lua
