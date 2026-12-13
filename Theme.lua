@@ -211,6 +211,7 @@ Theme.ART = {
 	ringRim = "Interface\\Minimap\\MiniMap-TrackingBorder",
 	ringFace = "Interface\\Minimap\\UI-Minimap-Background",
 	ringHover = "Interface\\Minimap\\UI-Minimap-ZoomButton-Highlight",
+	errors = "Interface\\Icons\\INV_Misc_Note_01",   -- the error list's portrait
 }
 
 ---------------------------------------------------------------------------

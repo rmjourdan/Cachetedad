@@ -10,6 +10,7 @@
 
 Locales.lua
 Core.lua
+Errors.lua
 Net.lua
 Wire.lua
 Sync.lua
@@ -30,6 +31,7 @@ SearchPanel.lua
 MissingPanel.lua
 ProfessionsPanel.lua
 NewsPanel.lua
+ErrorsPanel.lua
 Minimap.lua
 Tooltip.lua
 Versions.lua

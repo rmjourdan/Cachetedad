@@ -9,16 +9,41 @@ ns.VERSION = "?"           -- read from the .toc "## Version" line below (the on
 ns.diag = {}
 function ns.Count(name, n) ns.diag[name] = (ns.diag[name] or 0) + (n or 1) end
 
--- Calls an API that may be missing or may error on Forever; nil instead of an error.
+-- An error value as text for /kht diag: never raises (a secret cannot be converted).
+function ns.ErrText(err)
+	if ns.IsSecret(err) then return "<secret>" end
+	return tostring(err)
+end
+
+-- Runs fn like pcall. xpcall's handler runs where the error happened, before the stack unwinds,
+-- so Errors.lua can keep the stack of an error from our own files (it ignores everyone else's).
+-- The client's xpcall passes extra arguments; stock Lua 5.1's does not, hence the fallback.
+local function onError(err)
+	local E = ns.Errors
+	if E then E.Capture(err, true) end
+	return err
+end
+local XARGS = select(2, xpcall(function(v) return v end, onError, true)) == true
+-- ponytail: without xpcall arguments the closure is the caller, so a client API refusing inside
+-- ns.Call would carry Core.lua's place and be listed; every WoW client so far passes them.
+function ns.Protect(fn, ...)
+	if XARGS then return xpcall(fn, onError, ...) end
+	local n, args = select("#", ...), { ... }
+	return xpcall(function() return fn(unpack(args, 1, n)) end, onError)
+end
+
+-- Calls an API that may be missing or may error on Forever; nil instead of an error. An API
+-- refusing its arguments is expected and stays out of the error list; an error raised in one of
+-- our own files is listed (Errors.lua decides by the place the message names).
 local function passOk(ok, ...)
 	if ok then return ... end
 	ns.Count("apiError")
-	ns.lastApiError = tostring((...))
+	ns.lastApiError = ns.ErrText((...))
 	return nil
 end
 function ns.Call(fn, ...)
 	if type(fn) ~= "function" then return nil end
-	return passOk(pcall(fn, ...))
+	return passOk(ns.Protect(fn, ...))
 end
 
 -- Secret values (Forever / Midnight API) cannot be compared, concatenated or used as keys.
@@ -89,12 +114,18 @@ function ns.Fire(event, ...)
 	local list = handlers[event]
 	if not list then return end
 	for i = 1, #list do
-		local ok, err = pcall(list[i], ...)
+		local ok, err = ns.Protect(list[i], ...)
 		if not ok then
 			ns.Count("luaError")
-			ns.lastError = tostring(err)
+			ns.lastError = ns.ErrText(err)
+			-- the client shows it as before; ns.handing tells our own link in the handler chain
+			-- that this one is already recorded
 			local eh = _G.geterrorhandler and _G.geterrorhandler()
-			if eh then pcall(eh, err) end
+			if eh then
+				ns.handing = err
+				pcall(eh, err)
+				ns.handing = nil
+			end
 		end
 	end
 end
@@ -103,8 +134,8 @@ frame:SetScript("OnEvent", function(_, event, ...) ns.Fire(event, ...) end)
 
 function ns.After(sec, fn)
 	C_Timer.After(sec, function()
-		local ok, err = pcall(fn)
-		if not ok then ns.Count("luaError"); ns.lastError = tostring(err) end
+		local ok, err = ns.Protect(fn)
+		if not ok then ns.Count("luaError"); ns.lastError = ns.ErrText(err) end
 	end)
 end
 
@@ -240,6 +271,7 @@ ns.commands.diag = function()
 		ns.Print(traffic)
 	end
 	if ns.Sync then ns.Print(ns.Sync.Status()) end
+	if ns.Errors then ns.Print(ns.Errors.Status()) end
 	local upd = _G.UpdateAddOnMemoryUsage
 	local mem = _G.GetAddOnMemoryUsage or (C_AddOns and C_AddOns.GetAddOnMemoryUsage)
 	if upd and mem then
@@ -286,6 +318,8 @@ ns.commands.probe = function(rest)
 		"C_GuildInfo.QueryGuildMembersForRecipe", "C_GuildInfo.GetGuildRosterInfo",
 		-- 0.3.5 window art: the class icon's first tier and the atlas check behind its second
 		"CLASS_ICON_TCOORDS", "C_Texture.GetAtlasInfo",
+		-- 0.5.0 error list: the handler chain, the stack and locals, the build, the officer check
+		"geterrorhandler", "seterrorhandler", "debugstack", "debuglocals", "GetBuildInfo", "C_GuildInfo.IsGuildOfficer",
 	}
 	local out = {}
 	for _, p in ipairs(list) do out[#out + 1] = (has(p) and "|cff55dd55" or "|cffdd5555") .. p .. "|r" end

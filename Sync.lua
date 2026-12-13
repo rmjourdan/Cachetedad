@@ -251,6 +251,7 @@ ns.On("HMD_PART", function(sender, raw, text)
 	ns.members[sender] = raw
 	if msg.t == "h" then onHello(g, sender, msg)
 	elseif msg.t == "r" then onRecord(g, sender, msg)
+	elseif msg.t == "e" then ns.Errors.OnReport(sender, msg)   -- 0.5.0: a guildmate's error summary
 	else ns.Count("rejected.type") end
 end)
 

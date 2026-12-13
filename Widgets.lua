@@ -392,6 +392,34 @@ function F.HookLinks()
 	if ChatFrameUtil and ChatFrameUtil.InsertLink then hooksecurefunc(ChatFrameUtil, "InsertLink", insert) end
 end
 
+-- Text to copy (Ctrl+C): a box holding a scrolling multi-line edit box w wide. Clicking in it
+-- selects everything; typing never changes it. :SetCopyText(text) shows text.
+function F.CopyBox(parent, name, w)
+	local box = F.Box(parent)
+	local ok, scroll = pcall(CreateFrame, "ScrollFrame", name, box, "UIPanelScrollFrameTemplate")
+	if not ok then scroll = CreateFrame("ScrollFrame", name, box) end
+	scroll:SetPoint("TOPLEFT", box, "TOPLEFT", SIZE.pad, -SIZE.pad)
+	scroll:SetPoint("BOTTOMRIGHT", box, "BOTTOMRIGHT", -(SIZE.pad + 20), SIZE.pad)
+	local edit = CreateFrame("EditBox", nil, scroll)
+	edit:SetMultiLine(true)
+	edit:SetAutoFocus(false)
+	edit:SetFontObject(Theme.Font("data"))
+	edit:SetWidth(w - 2 * SIZE.pad - 20)
+	scroll:SetScrollChild(edit)
+	edit:SetScript("OnEscapePressed", function(self) self:ClearFocus() end)
+	edit:SetScript("OnEditFocusGained", function(self) self:HighlightText() end)
+	edit:SetScript("OnTextChanged", function(self, typed)
+		if typed then self:SetText(box.text or ""); self:HighlightText() end
+	end)
+	box.edit, box.scroll = edit, scroll
+	function box.SetCopyText(_, text)
+		box.text = text
+		edit:SetText(text)
+		edit:SetCursorPosition(0)
+	end
+	return box
+end
+
 ---------------------------------------------------------------------------
 -- Tooltips: lines in a role's colour.
 ---------------------------------------------------------------------------
