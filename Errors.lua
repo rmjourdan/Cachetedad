@@ -112,12 +112,12 @@ local LOC_VARS, LOC_LINE, LOC_TABLE, LOC_FIELDS = 12, 96, 240, 12
 local NOISY = { L = true, ns = true, _G = true }
 
 function E.Locals(raw, msg)
-	local entries, depth, cur = {}, 0, nil
+	local vars, depth, cur = {}, 0, nil
 	for line in (raw .. "\n"):gmatch("([^\n]*)\n") do
 		local text = line:match("^%s*(.-)%s*$")
 		if depth == 0 and line:match("^[^%s}]") then
 			cur = { head = text, name = text:match("^(.-) = ") or text, fields = {}, n = 0 }
-			entries[#entries + 1] = cur
+			vars[#vars + 1] = cur
 			if text:sub(-1) == "{" then depth = 1 end
 		elseif cur and depth > 0 and text ~= "" then
 			if text == "}" then
@@ -134,7 +134,7 @@ function E.Locals(raw, msg)
 	local named = {}
 	for _, name in ipairs(namedIn(msg)) do named[name] = true end
 	local first, rest, noisy = {}, {}, {}
-	for _, e in ipairs(entries) do
+	for _, e in ipairs(vars) do
 		local value = e.head:match(" = (.*)$") or ""
 		local isTable = e.head:sub(-1) == "{"
 		local hit = named[e.name]
