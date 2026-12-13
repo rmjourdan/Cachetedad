@@ -229,9 +229,9 @@ local function onRecord(g, sender, msg)
 			elseif coll == "i" then merged = ns.Collect.MergeBank(mine.d, rec.d) end
 		end
 		if merged then
-			-- the profile is rebuilt on its next publish; the inventory signature is the merged data,
-			-- so an unchanged bag scan does not bump again
-			g.sigs[coll .. ":" .. key] = coll == "i" and Sync.Hash(mine.d) or nil
+			-- the signature is the merged data, so an unchanged scan or profile rebuild does not bump
+			-- again (Events.UnionInto derives names the way the profile rebuild does)
+			g.sigs[coll .. ":" .. key] = Sync.Hash(mine.d)
 			if not adopted then mine.rev, mine.at = mine.rev + 1, ns.Now(); adopted = mine end
 			ns.Fire("HMD_RECORD", coll, key)
 		end

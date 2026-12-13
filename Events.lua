@@ -73,50 +73,55 @@ local function add(k, v, x)
 	if ns.ready then ns.Idle("profile", 2, ns.Collect.PublishProfile) end
 end
 
--- What the next profile record carries: the previous record's entries plus new ones (prev is
--- the previous own data table), and the boss names they need.
-function Events.ForProfile(prev)
-	local ev = Events.Union(Events.Parse(prev.ev), pending)
+-- Boss names by encounter id from a flat { id, name, ... } list (wrong entries skipped).
+local function dict(kn, into)
+	into = into or {}
+	if type(kn) ~= "table" then return into end
+	for i = 1, #kn - 1, 2 do
+		if int(kn[i]) and type(kn[i + 1]) == "string" and into[kn[i]] == nil then into[kn[i]] = kn[i + 1]:sub(1, 60) end
+	end
+	return into
+end
+
+-- The one way a record's boss names are derived: the names the kills kept in ev need, newest kill
+-- first, at most MAX_NAMES, from known (id -> name); nil when none. Profile rebuilds and merges
+-- both use it, so the same history always carries the same names.
+local function namesFor(ev, known)
+	local kills = Events.Parse(ev)
 	local names, seen = {}, {}
-	local kept = Events.Parse(ev)
-	local old = type(prev.kn) == "table" and prev.kn or {}
-	local known = {}
-	for i = 1, #old - 1, 2 do if int(old[i]) and type(old[i + 1]) == "string" then known[old[i]] = old[i + 1] end end
-	for k, n in pairs(killNames) do known[k] = n end
-	for _, e in ipairs(kept) do
+	for i = #kills, 1, -1 do
+		local e = kills[i]
 		if e.k == KILL and known[e.v] and not seen[e.v] and #names < MAX_NAMES * 2 then
 			seen[e.v] = true
 			names[#names + 1] = e.v; names[#names + 1] = known[e.v]
 		end
 	end
-	return ev, #names > 0 and names or nil
+	return #names > 0 and names or nil
+end
+
+-- What the next profile record carries: the previous record's entries plus new ones (prev is
+-- the previous own data table), and the boss names they need (this session's first).
+function Events.ForProfile(prev)
+	local ev = Events.Union(Events.Parse(prev.ev), pending)
+	local known = {}
+	for k, n in pairs(killNames) do known[k] = n end
+	return ev, namesFor(ev, dict(prev.kn, known))
 end
 
 -- A peer showed us our own record: keep the union of both histories (a wiped SavedVariables or a
--- second PC must not erase earned times) and of the boss names they need. Returns true when ours
--- changed: an earlier time, a new entry (also one that takes an ordinary entry's place at the
--- cap) or a new name. The same length is not the same content.
+-- second PC must not erase earned times) and the names the kept kills need, from both. Returns
+-- true when ours changed, comparing the canonical history and names of both sides: an earlier
+-- time, a new entry (also one that takes an ordinary entry's place at the cap) or a needed name.
+-- A name only for a kill the cap does not keep changes nothing.
 function Events.UnionInto(mine, theirs)
 	if type(mine) ~= "table" or type(theirs) ~= "table" then return false end
 	local H = ns.Sync.Hash
-	local merged = Events.Union(Events.Parse(mine.ev), Events.Parse(theirs.ev))
-	local changed = H(merged) ~= H(Events.Union(Events.Parse(mine.ev)))
-	if changed then mine.ev = merged end
-	if type(theirs.kn) == "table" then
-		local kn = type(mine.kn) == "table" and mine.kn or {}
-		local have, added = {}, false
-		for i = 1, #kn - 1, 2 do have[kn[i]] = true end
-		for i = 1, #theirs.kn - 1, 2 do
-			local id, name = int(theirs.kn[i]), theirs.kn[i + 1]
-			if id and type(name) == "string" and not have[id] and #kn < MAX_NAMES * 2 then
-				local n = #kn
-				kn[n + 1], kn[n + 2] = id, name:sub(1, 60)
-				have[id], added = true, true
-			end
-		end
-		if added then mine.kn, changed = kn, true end
-	end
-	return changed
+	local own = Events.Union(Events.Parse(mine.ev))
+	local ev = Events.Union(Events.Parse(mine.ev), Events.Parse(theirs.ev))
+	local kn = namesFor(ev, dict(theirs.kn, dict(mine.kn)))
+	if H({ ev, kn or 0 }) == H({ own, namesFor(own, dict(mine.kn)) or 0 }) then return false end
+	mine.ev, mine.kn = ev, kn
+	return true
 end
 
 ns.On("PLAYER_LEVEL_UP", function(level)
