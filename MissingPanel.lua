@@ -24,10 +24,11 @@ local TYPE_LABEL = {
 }
 local MARK = Theme.Paint("*", "dim") .. " "   -- the mark leads, so a cut name keeps it; the accent is only for what is selected
 
-local fallback = {}
+-- before the character is known (no roster yet) the view still needs the saved state's shape
+local fallback = { closed = {} }
 local function state()
 	local c = ns.db and ns.me and ns.db.chars[ns.me.key]
-	if not c then return fallback end
+	if type(c) ~= "table" then return fallback end
 	c.missing = c.missing or {}
 	c.missing.closed = c.missing.closed or {}
 	return c.missing
