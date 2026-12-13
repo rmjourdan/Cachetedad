@@ -241,10 +241,7 @@ function Missing.Capture(prof)
 				w = (n and not learnedNames[n] and unlearnedNames[n] > 1) and 1 or nil, c = type(c) == "number" and c > 0 and c or nil }
 		end
 	end
-	if type(ns.db.missing) ~= "table" then ns.db.missing = {} end
-	local mine = ns.db.missing[ns.me.key]
-	if type(mine) ~= "table" then mine = {} end
-	ns.db.missing[ns.me.key] = mine
+	local mine = ns.TableIn(ns.TableIn(ns.db, "missing"), ns.me.key)
 	local prev = type(mine[prof]) == "table" and type(mine[prof].list) == "table" and mine[prof].list or nil
 	-- a recipe the client has no info for yet (the window is still loading) keeps what the last
 	-- read said about it, so a partial answer never drops a row
@@ -402,7 +399,7 @@ local BUDGET = 40
 -- known) and how many recipes still wait for Polestar (call again).
 function Missing.List(prof, budget)
 	local mine = ns.db and ns.me and ns.db.missing and ns.db.missing[ns.me.key]
-	local client = mine and mine[prof]
+	local client = type(mine) == "table" and type(mine[prof]) == "table" and type(mine[prof].list) == "table" and mine[prof] or nil
 	local P = Missing.Polestar()
 	local C = P and Missing.Codex()
 	local known = learnedSet(prof)

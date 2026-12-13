@@ -211,7 +211,7 @@ ns.commands.main = function(rest)
 		key = nil
 		local want = rest:lower()
 		for k, c in pairs(ns.db.chars) do
-			if c.g == ns.guildKey and (k == want or k:sub(1, #want + 1) == want .. " ") then key = k end
+			if type(c) == "table" and c.g == ns.guildKey and (k == want or k:sub(1, #want + 1) == want .. " ") then key = k end
 		end
 		if not key then ns.Print(L.MAIN_UNKNOWN); return end
 	end
@@ -457,9 +457,7 @@ end
 local function scanned(api, result, name, x, c, cn, partial)
 	local n = x and #x / 2 or 0
 	if result ~= "linked" and ns.db and ns.me then
-		ns.db.scans = ns.db.scans or {}
-		local mine = ns.db.scans[ns.me.key] or {}
-		ns.db.scans[ns.me.key] = mine
+		local mine = ns.TableIn(ns.TableIn(ns.db, "scans"), ns.me.key)
 		local key = validName(name) and name or ""
 		local prev = mine[key]
 		if result == "ok" or not (prev and prev.result == "ok") then

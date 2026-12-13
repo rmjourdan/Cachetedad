@@ -46,9 +46,8 @@ end
 local fallback = { open = {} }
 local function state()
 	local c = ns.db and ns.me and ns.db.chars[ns.me.key]
-	if not c then return fallback end
-	c.browse = c.browse or { open = {} }
-	c.browse.open = c.browse.open or {}
+	if type(c) ~= "table" then return fallback end
+	ns.TableIn(ns.TableIn(c, "browse"), "open")
 	return c.browse
 end
 UI.BrowseState = state

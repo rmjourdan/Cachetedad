@@ -175,14 +175,26 @@ end
 ---------------------------------------------------------------------------
 -- SavedVariables (account-wide). Everything synced lives under guilds[guildKey].
 ---------------------------------------------------------------------------
+-- t[k] as a table: a missing value, or one of another type (an older or damaged save), becomes an
+-- empty table; everything valid next to it is kept.
+function ns.TableIn(t, k)
+	if type(t[k]) ~= "table" then t[k] = {} end
+	return t[k]
+end
+local tableIn = ns.TableIn
+
 function ns.InitDB()
 	local db = _G.CachetedadDB
 	if type(db) ~= "table" then db = {}; _G.CachetedadDB = db end
 	db.schema = db.schema or 1
-	db.guilds = db.guilds or {}
-	db.chars = db.chars or {}      -- this account's characters: key -> { g = guildKey, n = display }
-	db.main = db.main or {}        -- guildKey -> main character key of this account
-	db.settings = db.settings or {}
+	tableIn(db, "guilds")
+	tableIn(db, "chars")      -- this account's characters: key -> { g = guildKey, n = display }
+	tableIn(db, "main")       -- guildKey -> main character key of this account
+	tableIn(db, "settings")
+	-- per-character stores made when first used: one of another type is dropped
+	for _, k in ipairs({ "scans", "epics", "missing", "blocked" }) do
+		if db[k] ~= nil and type(db[k]) ~= "table" then db[k] = nil end
+	end
 	ns.db = db
 	return db
 end
@@ -190,17 +202,13 @@ end
 function ns.GuildDB(gk)
 	gk = gk or ns.guildKey
 	if not (gk and ns.db) then return nil end
-	local g = ns.db.guilds[gk]
-	if not g then
-		g = {}
-		ns.db.guilds[gk] = g
-	end
-	g.recs = g.recs or {}
-	g.recs.p = g.recs.p or {}   -- profile
-	g.recs.i = g.recs.i or {}   -- inventory: bags, bank, worn
-	g.recs.r = g.recs.r or {}   -- recipes
-	g.vers = g.vers or {}       -- key -> { v = version, at = time }
-	g.sigs = g.sigs or {}       -- own content signatures: coll .. key -> sig
+	local g = tableIn(ns.db.guilds, gk)
+	local recs = tableIn(g, "recs")
+	tableIn(recs, "p")   -- profile
+	tableIn(recs, "i")   -- inventory: bags, bank, worn
+	tableIn(recs, "r")   -- recipes
+	tableIn(g, "vers")   -- key -> { v = version, at = time }
+	tableIn(g, "sigs")   -- own content signatures: coll .. key -> sig
 	return g
 end
 
@@ -362,19 +370,20 @@ ns.On("PLAYER_LOGIN", function()
 end)
 
 -- Our roster entry decides our key: GetUnitName may omit the surname that the roster and chat
--- carry. Returns false while the roster is still empty.
+-- carry. Returns false while the roster is still empty, and while several members share the first
+-- name we were given: publishing under one of them would be a guess, so we wait for a roster or a
+-- name that settles it (/kht diag counts meAmbiguous meanwhile).
 local function resolveMe()
 	local n = ns.Call(_G.GetNumGuildMembers) or 0
 	if n == 0 then return false end
 	local prefix = ns.me.key .. " "
-	local candidate, candDisplay
+	local found, candidate, candDisplay = 0, nil, nil
 	for i = 1, n do
 		local key, display = ns.NameKey((ns.Call(_G.GetGuildRosterInfo, i)))
 		if key == ns.me.key then return true end
-		if key and key:sub(1, #prefix) == prefix then
-			if candidate then candidate = false else candidate, candDisplay = key, display end
-		end
+		if key and key:sub(1, #prefix) == prefix then found, candidate, candDisplay = found + 1, key, display end
 	end
+	if found > 1 then ns.Count("meAmbiguous"); return false end
 	if candidate then ns.SetMeKey(candidate, candDisplay) end
 	return true
 end
@@ -397,12 +406,14 @@ ns.On("ADDON_ACTION_FORBIDDEN", function(...) onBlocked("ADDON_ACTION_FORBIDDEN"
 ns.On("PLAYER_GUILD_UPDATE", function() ns.RefreshGuild() end)
 ns.On("GUILD_ROSTER_UPDATE", function()
 	ns.RefreshGuild()
-	if ns.ready or not (ns.guildKey and ns.me and ns.db) then return end
+	if ns.ready then return end
+	-- our name is read again until we are ready: it can be missing at login, or come back fuller
+	ns.InitMe()
+	if not (ns.guildKey and ns.me and ns.db) then return end
 	if not resolveMe() then return end
-	ns.ready = true
-	local c = ns.db.chars[ns.me.key] or {}   -- keep per-character settings (browse state)
+	local c = tableIn(ns.db.chars, ns.me.key)   -- keep per-character settings (browse state)
 	c.g, c.n, c.c = ns.guildKey, ns.me.display, ns.me.class
-	ns.db.chars[ns.me.key] = c
+	ns.ready = true
 	ns.Fire("HMD_READY")
 end)
 
