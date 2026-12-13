@@ -64,7 +64,10 @@ end
 -- characters, at most max bytes and never a cut UTF-8 letter.
 local function clean(s, max)
 	s = s:gsub("|", "/"):gsub("%c", " ")
-	if #s > max then s = s:sub(1, max):gsub("[\192-\255][\128-\191]*$", "") end
+	if #s > max then s = s:sub(1, max) end
+	-- a last letter cut short (here or already by the client) goes
+	local lead, tail = s:match("()([\192-\255][\128-\191]*)$")
+	if lead and #tail < (tail:byte(1) >= 240 and 4 or tail:byte(1) >= 224 and 3 or 2) then s = s:sub(1, lead - 1) end
 	return s
 end
 
@@ -87,36 +90,50 @@ function E.CutLines(text, max)
 	return table.concat(lines, "\n", 1, n) .. "\n" .. L.ERR_OMITTED:format(#lines - n)
 end
 
--- Variable names an error message quotes ("attempt to index local 'b'", "field 'closed'").
+-- Names an error message quotes, with where they live: a variable of the frame (column 0 of the
+-- dump: "local 'b'", "upvalue 'b'", or a bare 'b') or a field of one of its tables ("field
+-- 'closed'", "method 'x'"). A global is not in the dump. { { name, isVariable }, ... }
 local function namedIn(msg)
 	local out = {}
-	for name in msg:gmatch("'([%a_][%w_]*)'") do out[#out + 1] = name end
+	for pre, name in msg:gmatch("(%a*)%s*'([%a_][%w_]*)'") do
+		if pre == "field" or pre == "method" then out[#out + 1] = { name, false }
+		elseif pre ~= "global" then out[#out + 1] = { name, true } end
+	end
 	return out
 end
 
--- True when the locals text lo has every variable the message names, or the message names none.
+-- Where named n sits in a dump: a variable at column 0, a field indented.
+local function namePattern(n) return (n[2] and "\n" or "\n%s+") .. n[1] .. "%s*=" end
+
+-- True when the locals text lo has every name the message quotes where it lives (a field of the
+-- same name does not stand for a variable), or the message quotes none.
 local function hasNamed(lo, msg)
-	for _, name in ipairs(namedIn(msg)) do
-		if not (lo and ("\n" .. lo):find("\n%s*" .. name .. " = ")) then return false end
+	for _, n in ipairs(namedIn(msg)) do
+		if not (lo and ("\n" .. lo):find(namePattern(n))) then return false end
 	end
 	return true
 end
 
 -- The failing frame's locals, chosen and cut to what helps find the bug; they stay on this
 -- computer. The client's dump has one variable per line at column 0 ("b = nil", "a = <table> {")
--- with a table's fields indented under it. The variables the message names come first, then the
--- others in their order, then the big or noisy ones as one short line each (the locale table, the
--- namespace, frames, functions, temporaries). A table keeps its first-level fields only, whole
--- entries only, inside the budget, and a last line says how many were left out.
+-- with a table's fields indented under it. The variables the message names (and the tables
+-- holding a field it names) come first, then the others in their order (a name seen already after
+-- them), then the big or noisy ones as one short line each (the locale table, the namespace,
+-- frames, functions, temporaries). A table keeps its first-level fields only, the named ones
+-- first, whole entries only; its last line says how many were left out, and that line and the
+-- closing brace count in its budget. A name the parse did not find where it lives (an indented,
+-- packed or unclosed dump) is shown by the text after its first mention in the dump, marked "~ "
+-- and ahead of everything; such a line does not count as found, so a later sample may replace it.
 local LOC_VARS, LOC_LINE, LOC_TABLE, LOC_FIELDS = 12, 96, 240, 12
 local NOISY = { L = true, ns = true, _G = true }
+local function nameOf(text) return text:match("^(.-)%s*=%s") or text:match("^(.-)%s*=$") or text end
 
 function E.Locals(raw, msg)
 	local vars, depth, cur = {}, 0, nil
 	for line in (raw .. "\n"):gmatch("([^\n]*)\n") do
 		local text = line:match("^%s*(.-)%s*$")
 		if depth == 0 and line:match("^[^%s}]") then
-			cur = { head = text, name = text:match("^(.-) = ") or text, fields = {}, n = 0 }
+			cur = { head = text, name = nameOf(text), fields = {}, n = 0 }
 			vars[#vars + 1] = cur
 			if text:sub(-1) == "{" then depth = 1 end
 		elseif cur and depth > 0 and text ~= "" then
@@ -131,38 +148,52 @@ function E.Locals(raw, msg)
 			end
 		end
 	end
-	local named = {}
-	for _, name in ipairs(namedIn(msg)) do named[name] = true end
-	local first, rest, noisy = {}, {}, {}
+	local names = namedIn(msg)
+	local vnames, fnames = {}, {}
+	for _, n in ipairs(names) do if n[2] then vnames[n[1]] = true else fnames[n[1]] = true end end
+	local first, rest, again, noisy, seen = {}, {}, {}, {}, {}
 	for _, e in ipairs(vars) do
-		local value = e.head:match(" = (.*)$") or ""
+		local value = e.head:match("^.-=%s*(.*)$") or ""
 		local isTable = e.head:sub(-1) == "{"
-		local hit = named[e.name]
-		for _, f in ipairs(e.fields) do if named[f:match("^(.-) = ") or ""] then hit = true end end
-		local block
-		if not hit and (NOISY[e.name] or e.name == "(*temporary)" or value:find("^<function>") or value:find("^<userdata>")
-			or e.n > LOC_FIELDS or (e.fields[1] and e.fields[1]:find("^0 = <userdata>"))) then
-			block = isTable and cutLine(("%s = <table> {%d fields}"):format(e.name, e.n), LOC_LINE) or cutLine(e.head, LOC_LINE)
-			noisy[#noisy + 1] = block
+		local order, hit = {}, vnames[e.name]
+		for _, f in ipairs(e.fields) do if fnames[nameOf(f)] then order[#order + 1] = f; hit = true end end
+		if NOISY[e.name] or (not hit and (e.name == "(*temporary)" or value:find("^<function>") or value:find("^<userdata>")
+			or e.n > LOC_FIELDS or (e.fields[1] and e.fields[1]:find("^0 = <userdata>")))) then
+			noisy[#noisy + 1] = isTable and cutLine(("%s = <table> {%d fields}"):format(e.name, e.n), LOC_LINE) or cutLine(e.head, LOC_LINE)
 		else
 			local lines = { cutLine(e.head, LOC_LINE) }
 			if isTable then
-				local size, kept = #lines[1], 0
-				for _, f in ipairs(e.fields) do
+				for _, f in ipairs(e.fields) do if not fnames[nameOf(f)] then order[#order + 1] = f end end
+				local all = #lines[1] + 2
+				for _, f in ipairs(order) do all = all + #cutLine(f, LOC_LINE) + 2 end
+				local room = all <= LOC_TABLE and LOC_TABLE or LOC_TABLE - #L.ERR_OMITTED:format(e.n) - 2
+				local size, kept = #lines[1] + 2, 0   -- the head and the closing "\n}"
+				for _, f in ipairs(order) do
 					local fl = " " .. cutLine(f, LOC_LINE)
-					if size + #fl + 1 > LOC_TABLE then break end
+					if size + #fl + 1 > room then break end
 					lines[#lines + 1], size, kept = fl, size + #fl + 1, kept + 1
 				end
 				if kept < e.n then lines[#lines + 1] = " " .. L.ERR_OMITTED:format(e.n - kept) end
 				lines[#lines + 1] = "}"
 			end
-			block = table.concat(lines, "\n")
-			if hit then first[#first + 1] = block else rest[#rest + 1] = block end
+			local block = table.concat(lines, "\n")
+			if hit then first[#first + 1] = block elseif seen[e.name] then again[#again + 1] = block else rest[#rest + 1] = block end
+			seen[e.name] = true
 		end
 	end
 	local out, size, left = {}, 0, 0
+	local found = table.concat(first, "\n")
+	for _, n in ipairs(names) do
+		if not ("\n" .. found):find(namePattern(n)) then
+			local at = (" " .. raw):find("[^%w_]" .. n[1] .. "%s*=")
+			if at then
+				out[#out + 1] = "~ " .. cutLine(raw:sub(at):match("^[^\n]*"):match("^(.-)%s*$"), LOC_LINE)
+				size = size + #out[#out] + 1
+			end
+		end
+	end
 	local budget = MAX_LOCALS - #L.ERR_OMITTED - #L.ERR_LOCALS_CUT - 16
-	for _, group in ipairs({ first, rest, noisy }) do
+	for _, group in ipairs({ first, rest, again, noisy }) do
 		for _, block in ipairs(group) do
 			if #out < LOC_VARS and size + #block + 1 <= budget then
 				out[#out + 1], size = block, size + #block + 1
