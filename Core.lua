@@ -229,7 +229,11 @@ function ns.RefreshGuild()
 			ns.guildUnverified = true
 			ns.Count("guildUnverified")
 			ns.Call(C_GuildInfo and C_GuildInfo.GuildRoster)
-			local function retry() if ns.guildUnverified then ns.RefreshGuild(); ns.After(5, retry) end end
+			local function retry()
+				if not ns.guildUnverified then return end
+				ns.RefreshGuild(); ns.TryReady()
+				ns.After(5, retry)
+			end
 			ns.After(5, retry)
 		end
 		return ns.guildKey
@@ -251,19 +255,18 @@ function ns.RefreshGuild()
 	return gk
 end
 
--- Own character. The key may be refined once the roster is known (see Roster.lua).
+-- Own character, from GetUnitName then UnitName, each normalized first (an empty answer is no
+-- answer). The fullest name this login gave is kept: a later answer that is only its first name,
+-- or none, never replaces it, since the key decides whose records we publish.
 function ns.InitMe()
-	local raw = ns.Call(_G.GetUnitName, "player", true) or ns.Call(_G.UnitName, "player")
-	local key, display = ns.NameKey(raw)
+	local key, display = ns.NameKey((ns.Call(_G.GetUnitName, "player", true)))
+	local k2, d2 = ns.NameKey((ns.Call(_G.UnitName, "player")))
+	if k2 and (not key or k2:sub(1, #key + 1) == key .. " ") then key, display = k2, d2 end
 	if not key then return end
+	local have = ns.me and ns.me.key
+	if have and have:sub(1, #key + 1) == key .. " " then return end
 	local _, classFile = ns.Call(_G.UnitClass, "player")
 	ns.me = { key = key, display = display, class = classFile }
-end
-
-function ns.SetMeKey(key, display)
-	if not (ns.me and key) or ns.me.key == key then return end
-	ns.me.key, ns.me.display = key, display or ns.me.display
-	ns.Fire("HMD_ME", key)
 end
 
 ---------------------------------------------------------------------------
@@ -390,23 +393,16 @@ ns.On("PLAYER_LOGIN", function()
 	ns.Fire("HMD_LOGIN")
 end)
 
--- Our roster entry decides our key: GetUnitName may omit the surname that the roster and chat
--- carry. Returns false while the roster is still empty, and while several members share the first
--- name we were given: publishing under one of them would be a guess, so we wait for a roster or a
--- name that settles it (/kht diag counts meAmbiguous meanwhile).
+-- Sync starts only when a roster row carries exactly our name. A first name alone is never taken
+-- as proof, not even when one member has it: a roster read in parts may list only some of them.
+-- We wait for a fuller name or roster meanwhile (/kht diag counts meUnresolved).
 local function resolveMe()
 	local n = ns.Call(_G.GetNumGuildMembers) or 0
-	if n == 0 then return false end
-	local prefix = ns.me.key .. " "
-	local found, candidate, candDisplay = 0, nil, nil
 	for i = 1, n do
-		local key, display = ns.NameKey((ns.Call(_G.GetGuildRosterInfo, i)))
-		if key == ns.me.key then return true end
-		if key and key:sub(1, #prefix) == prefix then found, candidate, candDisplay = found + 1, key, display end
+		if ns.NameKey((ns.Call(_G.GetGuildRosterInfo, i))) == ns.me.key then return true end
 	end
-	if found > 1 then ns.Count("meAmbiguous"); return false end
-	if candidate then ns.SetMeKey(candidate, candDisplay) end
-	return true
+	ns.Count("meUnresolved")
+	return false
 end
 
 -- The client blamed us for a protected call: keep the function name and where we were, so the
@@ -424,19 +420,23 @@ end
 ns.On("ADDON_ACTION_BLOCKED", function(...) onBlocked("ADDON_ACTION_BLOCKED", ...) end)
 ns.On("ADDON_ACTION_FORBIDDEN", function(...) onBlocked("ADDON_ACTION_FORBIDDEN", ...) end)
 
-ns.On("PLAYER_GUILD_UPDATE", function() ns.RefreshGuild() end)
-ns.On("GUILD_ROSTER_UPDATE", function()
-	ns.RefreshGuild()
+-- Ready once the guild, our name and our roster row are known. Checked again whenever one of them
+-- may have come back (a roster, the world, the guild, the guild-name retry); asks for a roster
+-- when none is loaded yet.
+function ns.TryReady()
 	if ns.ready then return end
-	-- our name is read again until we are ready: it can be missing at login, or come back fuller
 	ns.InitMe()
-	if not (ns.guildKey and ns.me and ns.db) then return end
+	if not (ns.guildKey and ns.me and ns.db) or ns.guildUnverified then return end
+	if (ns.Call(_G.GetNumGuildMembers) or 0) == 0 then ns.Call(C_GuildInfo and C_GuildInfo.GuildRoster); return end
 	if not resolveMe() then return end
 	local c = tableIn(ns.db.chars, ns.me.key)   -- keep per-character settings (browse state)
 	c.g, c.n, c.c = ns.guildKey, ns.me.display, ns.me.class
 	ns.ready = true
 	ns.Fire("HMD_READY")
-end)
+end
+for _, ev in ipairs({ "PLAYER_GUILD_UPDATE", "GUILD_ROSTER_UPDATE", "PLAYER_ENTERING_WORLD" }) do
+	ns.On(ev, function() ns.RefreshGuild(); ns.TryReady() end)
+end
 
 -- Addon compartment (toc AddonCompartmentFunc) and anything else that toggles the window.
 function _G.Cachetedad_Toggle()
