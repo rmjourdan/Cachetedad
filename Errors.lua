@@ -219,7 +219,8 @@ local function now() return (GetTime and GetTime()) or 0 end
 -- Summaries leave from a timer, never from inside the handler: the first FIRST_DELAY after it is
 -- queued, each next one GAP after the one before really left. Combat can hold the send queue, so
 -- the gap counts from the send, not from the hand-off. A summary belongs to the guild it was
--- recorded in and never goes to another one.
+-- recorded in (item.g: its key, false for none) and never goes to another one; one recorded
+-- before the guild was first read (g nil) waits for that read and belongs to it.
 local function pump()
 	if sending or not outbox[1] then return end
 	sending = true
@@ -233,9 +234,13 @@ local function pump()
 			inFlight = nil   -- sent (lastSend holds when) or dropped
 			if lastSend and now() < lastSend + E.GAP then return pump() end
 		end
-		local item = table.remove(outbox, 1)
+		local item
+		for i, it in ipairs(outbox) do
+			if it.g ~= nil then item = table.remove(outbox, i); break end
+		end
+		if not item then return end   -- only unbound ones: the guild read calls pump again
 		-- no guild, no summary (and no send queue left ticking)
-		if item and ns.Sync and ns.guildKey and (item.g == nil or item.g == ns.guildKey) then
+		if ns.Sync and ns.guildKey and item.g == ns.guildKey then
 			inFlight, lastSend = "err:" .. item.e.k, now()
 			ns.Sync.Broadcast(inFlight, E.Summary(item.e), function() lastSend = now() end)
 		end
@@ -243,15 +248,37 @@ local function pump()
 	end)
 end
 
--- Marked as sent before anything is queued: an error inside the send path cannot loop. g: the
--- guild at the time (false: none), or nil before the guild was first read (it is this session's).
+-- The guild a summary recorded now belongs to: the one we are in (also while its name cannot be
+-- read: if it changed, HMD_GUILD drops the summary), false when a read said none, nil before any
+-- read settled it.
+local function binding()
+	if ns.guildKey then return ns.guildKey end
+	if ns.guildKnown and not ns.guildUnverified then return false end
+	return nil
+end
+
+-- Marked as sent before anything is queued: an error inside the send path cannot loop.
 local function queueSummary(e)
 	if sentKeys[e.k] or sentCount >= E.SESSION_CAP then return end
 	sentKeys[e.k] = true
 	sentCount = sentCount + 1
-	outbox[#outbox + 1] = { e = e, g = ns.guildChecked and (ns.guildKey or false) or nil }
+	outbox[#outbox + 1] = { e = e, g = binding() }
 	pump()
 end
+
+-- A guild change ends the membership the waiting summaries belong to; the first read binds the
+-- ones recorded before it, once.
+ns.On("HMD_GUILD", function()
+	local keep = {}
+	for _, it in ipairs(outbox) do if it.g == nil then keep[#keep + 1] = it end end
+	outbox = keep
+end)
+ns.On("HMD_GUILD_KNOWN", function()
+	local g = binding()
+	if g == nil then return end
+	for _, it in ipairs(outbox) do if it.g == nil then it.g = g end end
+	pump()
+end)
 
 -- debugstack / debuglocals as text, or nil (missing, refusing or secret).
 local function readable(fn, ...)

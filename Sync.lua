@@ -152,7 +152,7 @@ end
 -- Publishes our own data for coll when it changed. Called by Collect.
 function Sync.Publish(coll, data)
 	local g = ns.GuildDB()
-	if not (g and ns.me) then return end
+	if not (g and ns.me) or ns.guildUnverified then return end
 	local rec = Sync.SetOwn(g, coll, ns.me.key, data, ns.Now())
 	if not rec then return end
 	ns.Fire("HMD_RECORD", coll, ns.me.key)
@@ -250,6 +250,7 @@ end
 ns.On("HMD_PART", function(sender, raw, text)
 	local g = ns.GuildDB()
 	if not g then return end
+	if ns.guildUnverified then ns.Count("rejected.unverified"); return end   -- it may be another guild's
 	local payload, why, extra = assembler.Feed(sender, text, GetTime())
 	if not payload then
 		if why then ns.Count("rejected." .. why) end

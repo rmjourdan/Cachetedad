@@ -54,6 +54,7 @@ function Net.Gate(report)
 	end
 	local inGuild = (report or not reason) and check(report, "guild", _G.IsInGuild)
 	if not reason and not inGuild then reason = "noguild" end
+	if not reason and ns.guildUnverified then reason = "unverified" end   -- which guild is not known
 	if report then check(report, "info.outgoingRestricted", ci.AreOutgoingAddonChatMessagesRestricted) end
 	return reason
 end

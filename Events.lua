@@ -185,7 +185,14 @@ end
 -- earlier this session was lower). Stored as SEEN with their key; several watchers may report
 -- the same one, and the earliest time wins.
 local watched
-ns.On("HMD_GUILD", function() watched = nil end)   -- levels read in another guild compare to nothing here
+-- A guild change: levels read in another guild compare to nothing here, and what we watched its
+-- members do is not news for the next guild (our own entries follow us).
+ns.On("HMD_GUILD", function()
+	watched = nil
+	local own = {}
+	for _, e in ipairs(pending) do if e.k ~= SEEN then own[#own + 1] = e end end
+	pending = own
+end)
 ns.On("HMD_ROSTER", function()
 	local g = ns.GuildDB()
 	if not (g and ns.me) then return end

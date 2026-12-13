@@ -216,17 +216,29 @@ end
 -- A change from one guild (leaving, or a new one without a reload) ends readiness: the listeners
 -- drop what was held for the old guild (send queue, relays, partial messages, the live index) and
 -- the next roster that names us starts a new ready cycle. The old guild's saved data stays.
+-- In a guild whose name cannot be read this moment the key held is kept for display only:
+-- ns.guildUnverified holds sends, drops what arrives and publishes nothing until a read settles
+-- it (retried every few seconds). ns.guildKnown: a read has settled the guild state once (a
+-- name, or no guild); HMD_GUILD_KNOWN follows every such read.
 function ns.RefreshGuild()
-	ns.guildChecked = true
 	local name
 	local inGuild = ns.Call(_G.IsInGuild)
 	if inGuild then name = ns.Clean(ns.Call(_G.GetGuildInfo, "player")) end
+	if inGuild and not (type(name) == "string" and name ~= "") then
+		if not ns.guildUnverified then
+			ns.guildUnverified = true
+			ns.Count("guildUnverified")
+			ns.Call(C_GuildInfo and C_GuildInfo.GuildRoster)
+			local function retry() if ns.guildUnverified then ns.RefreshGuild(); ns.After(5, retry) end end
+			ns.After(5, retry)
+		end
+		return ns.guildKey
+	end
+	ns.guildUnverified = nil
 	local gk
-	if type(name) == "string" and name ~= "" then
+	if inGuild then
 		local realm = ns.Clean(ns.Call(_G.GetNormalizedRealmName)) or ""
 		gk = name:lower() .. "@" .. tostring(realm):lower()
-	elseif inGuild and ns.guildKey then
-		return ns.guildKey   -- still in a guild whose name cannot be read this moment: no change
 	end
 	if gk ~= ns.guildKey then
 		local was = ns.guildKey
@@ -234,6 +246,8 @@ function ns.RefreshGuild()
 		if was then ns.ready = false end
 		ns.Fire("HMD_GUILD", gk, was)
 	end
+	ns.guildKnown = true
+	ns.Fire("HMD_GUILD_KNOWN", gk)
 	return gk
 end
 
