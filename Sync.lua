@@ -218,18 +218,30 @@ local function onRecord(g, sender, msg)
 	if st ~= "own" and mine and msg.rev >= mine.rev then ns.Net.Drop("r:" .. pk) end
 	if st == "own" then
 		local adopted = Sync.AdoptOwn(g, coll, key, rec, ns.Now())
-		-- milestone times cannot be read again from the client: keep both histories, so a wiped
-		-- SavedVariables or a second PC never erases what was earned
+		-- What the client cannot read again is merged from their copy, so a wiped SavedVariables or a
+		-- second PC never erases it: milestone times (p) and the last bank read (i, until the bank
+		-- is opened again).
 		local mine = g.recs[coll][key]
-		if coll == "p" and mine and type(mine.d) == "table" and mine.d ~= rec.d and ns.Events.UnionInto(mine.d, rec.d) then
-			g.sigs[coll .. ":" .. key] = nil
+		local merged = false
+		if mine and type(mine.d) == "table" and mine.d ~= rec.d then
+			if coll == "p" then merged = ns.Events.UnionInto(mine.d, rec.d)
+			elseif coll == "i" then merged = ns.Collect.MergeBank(mine.d, rec.d) end
+		end
+		if merged then
+			-- the profile is rebuilt on its next publish; the inventory signature is the merged data,
+			-- so an unchanged bag scan does not bump again
+			g.sigs[coll .. ":" .. key] = coll == "i" and Sync.Hash(mine.d) or nil
 			if not adopted then mine.rev, mine.at = mine.rev + 1, ns.Now(); adopted = mine end
+			ns.Fire("HMD_RECORD", coll, key)
 		end
 		if adopted then
 			ns.Count("ownAdopted")
 			Sync.SendRecord(coll, key)
 		end
 	elseif st == "stored" then
+		-- a newer copy of one of this account's characters (played elsewhere): its saved signature
+		-- no longer describes the record, so the next scan on that character publishes again
+		g.sigs[coll .. ":" .. key] = nil
 		ns.Fire("HMD_RECORD", coll, key)
 	end
 	if sender == key and st ~= "invalid" then confirm(g, coll, key, msg.rev) end

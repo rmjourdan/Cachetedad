@@ -93,15 +93,30 @@ function Events.ForProfile(prev)
 end
 
 -- A peer showed us our own record: keep the union of both histories (a wiped SavedVariables or a
--- second PC must not erase earned times). Returns true when ours gained entries.
+-- second PC must not erase earned times) and of the boss names they need. Returns true when ours
+-- changed: an earlier time, a new entry (also one that takes an ordinary entry's place at the
+-- cap) or a new name. The same length is not the same content.
 function Events.UnionInto(mine, theirs)
 	if type(mine) ~= "table" or type(theirs) ~= "table" then return false end
-	local before = #Events.Parse(mine.ev)
+	local H = ns.Sync.Hash
 	local merged = Events.Union(Events.Parse(mine.ev), Events.Parse(theirs.ev))
-	if #merged / 4 == before then return false end
-	mine.ev = merged
-	if type(theirs.kn) == "table" and type(mine.kn) ~= "table" then mine.kn = theirs.kn end
-	return true
+	local changed = H(merged) ~= H(Events.Union(Events.Parse(mine.ev)))
+	if changed then mine.ev = merged end
+	if type(theirs.kn) == "table" then
+		local kn = type(mine.kn) == "table" and mine.kn or {}
+		local have, added = {}, false
+		for i = 1, #kn - 1, 2 do have[kn[i]] = true end
+		for i = 1, #theirs.kn - 1, 2 do
+			local id, name = int(theirs.kn[i]), theirs.kn[i + 1]
+			if id and type(name) == "string" and not have[id] and #kn < MAX_NAMES * 2 then
+				local n = #kn
+				kn[n + 1], kn[n + 2] = id, name:sub(1, 60)
+				have[id], added = true, true
+			end
+		end
+		if added then mine.kn, changed = kn, true end
+	end
+	return changed
 end
 
 ns.On("PLAYER_LEVEL_UP", function(level)

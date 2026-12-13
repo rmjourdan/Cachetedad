@@ -313,6 +313,17 @@ function Collect.PublishInventory(withBank)
 	ns.Sync.Publish("i", data)
 end
 
+-- A peer gave back our own inventory (wiped SavedVariables, another PC): keep the newer bank of
+-- the two by the time each was read. No time means the bank was never read, which is not an
+-- empty bank. Bags and gear are always read again here. Returns true when ours changed.
+function Collect.MergeBank(mine, theirs)
+	local k, ka = theirs.k, theirs.ka
+	if type(k) ~= "table" or type(ka) ~= "number" then return false end
+	if type(mine.k) == "table" and type(mine.ka) == "number" and mine.ka >= ka then return false end
+	mine.k, mine.ka = k, ka
+	return true
+end
+
 -- Bags change constantly while playing: publish at most every two minutes.
 local function inventorySoon() ns.Idle("inventory", 120, function() Collect.PublishInventory(bankOpen) end) end
 ns.On("HMD_READY", function() ns.Idle("inventory", 6, function() Collect.PublishInventory(false) end) end)
