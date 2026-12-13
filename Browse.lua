@@ -328,6 +328,6 @@ function Browse.Accept(r, state, online, names)
 end
 
 function Browse.Label(value, options, default)
-	for _, o in ipairs(ns.UI.Leaves(options)) do if o.value == value then return o.full or o.label end end
+	for _, o in ipairs(ns.Widgets.Leaves(options)) do if o.value == value then return o.full or o.label end end
 	return default
 end

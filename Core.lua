@@ -291,8 +291,8 @@ ns.commands.probe = function(rest)
 	for _, p in ipairs(list) do out[#out + 1] = (has(p) and "|cff55dd55" or "|cffdd5555") .. p .. "|r" end
 	ns.Print(L.PROBE_TITLE)
 	ns.Print(table.concat(out, "  "))
-	if ns.UI and ns.UI.HasAtlas then
-		ns.Print("atlas groupfinder-icon-class-warrior=" .. tostring(ns.UI.HasAtlas("groupfinder-icon-class-warrior")))
+	if ns.Widgets then
+		ns.Print("atlas groupfinder-icon-class-warrior=" .. tostring(ns.Widgets.HasAtlas("groupfinder-icon-class-warrior")))
 	end
 	local enabled = ns.Call(C_TradeSkillUI and C_TradeSkillUI.IsGuildTradeSkillsEnabled)
 	ns.Print("IsGuildTradeSkillsEnabled=" .. tostring(enabled))

@@ -312,8 +312,9 @@ local function build(panel, f)
 	-- strip line 1: the profession chips (primary professions only, two at most) and the status;
 	-- line 2: search, source menu, show hidden
 	for i = 1, 2 do chips[i] = chip(panel, i) end
+	F.LabelAbove(chips[1], L.LABEL_PROF)
 	status = F.Text(panel, "label", "LEFT", 310)
-	status:SetPoint("TOPLEFT", strip, "TOPLEFT", 2 * (CHIP_W + SIZE.gap) + 8, -8)
+	status:SetPoint("TOPLEFT", strip, "TOPLEFT", 2 * (CHIP_W + SIZE.gap) + 8, -SIZE.labelRow - 8)
 	local hover = CreateFrame("Frame", nil, panel)
 	hover:SetAllPoints(status)
 	F.HoverTip(hover, function()
@@ -337,6 +338,9 @@ local function build(panel, f)
 	srcBtn:SetPoint("LEFT", search, "RIGHT", 10, 0)
 	hiddenBtn = F.Toggle(panel, L.HIDE_HIDDEN, 140, function() state().hidden = not state().hidden or nil; changed() end)
 	hiddenBtn:SetPoint("LEFT", srcBtn, "RIGHT", SIZE.gap, 0)
+	F.LabelAbove(search, L.LABEL_SEARCH)
+	F.LabelAbove(srcBtn, L.COL_SOURCE)
+	F.LabelAbove(hiddenBtn, L.LABEL_SHOW)
 
 	local labels = { name = L.COL_RECIPE, info = L.COL_INFO, type = L.COL_SOURCE, where = L.COL_WHERE, trade = L.COL_TRADE, guild = L.COL_GUILD }
 	local cols = {}

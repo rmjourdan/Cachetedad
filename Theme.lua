@@ -216,16 +216,17 @@ Theme.ART = {
 -- Sizes. Rows, heads and controls keep one height each on every tab; gaps are 2 / 4 / 6.
 ---------------------------------------------------------------------------
 Theme.SIZE = {
-	windowW = 790, windowH = 500,
+	windowW = 790, windowH = 522,
 	row = 18,            -- every list row
 	head = 18,           -- column heads
 	control = 20,        -- buttons, menus, search boxes, chips
 	tallControl = 26,    -- a chip with a bar under its text
 	gap = 4, gapSmall = 2, pad = 6,
 	rowIcon = 16, classIcon = 14, mark = 12, dot = 10, stripIcon = 20,
-	-- the window: the body (inset) every list lives in, the strip above it, the footer
-	bodyTop = -86, bodyLeft = 4, bodyRight = -6, bodyBottom = 26,
-	stripLeft = 70, stripRight = -10, stripTop = -30, line = 28,
+	-- the window: the body (inset) every list lives in, the strip above it, the footer. The strip
+	-- has two lines, each a 12 px row for the small labels and a 20 px row for the controls.
+	bodyTop = -108, bodyLeft = 4, bodyRight = -6, bodyBottom = 26,
+	stripLeft = 70, stripRight = -10, stripTop = -30, line = 40, labelRow = 12,
 	footerX = 12, footerY = 8,
 	listTop = -24,       -- a list starts under its column heads
 }

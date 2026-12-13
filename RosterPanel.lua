@@ -209,6 +209,10 @@ local function build(panel, f)
 		F.Choose(self, L.ALL_PROFS, options("prof"), function() return filter.prof end, function(v) filter.prof = v; changed() end)
 	end)
 	profBtn:SetPoint("LEFT", specBtn, "RIGHT", SIZE.gap, 0)
+	F.LabelAbove(search, L.LABEL_SEARCH)
+	F.LabelAbove(classBtn, L.LABEL_CLASS)
+	F.LabelAbove(specBtn, L.COL_SPEC)
+	F.LabelAbove(profBtn, L.LABEL_PROF)
 
 	-- strip line 2: counts on the left, All / Online / Mains on the right
 	counts = F.Text(panel, "label", "LEFT")
@@ -216,6 +220,7 @@ local function build(panel, f)
 	modeChips = F.Chips(panel, { { "all", L.MODE_ALL }, { "online", L.MODE_ONLINE }, { "mains", L.MODE_MAINS } }, MODE_W,
 		function(mode) filter.mode = mode; changed() end)
 	F.InStrip(modeChips.first, strip, 2, 2 * (MODE_W + SIZE.gap), true)   -- the last chip ends at the strip's edge
+	F.LabelAbove(modeChips.first, L.LABEL_SHOW)
 
 	-- body: column heads (click sorts, a second click reverses) and the list
 	local body = f.Inset

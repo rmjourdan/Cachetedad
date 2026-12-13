@@ -195,6 +195,15 @@ local enUS = {
 	TOOLTIP_CLICK = "Click: open / close",
 	TOOLTIP_HIDE = "/kht minimap: hide or show this button",
 	WITH_ADDON = "%d with Cachetedad",
+	-- 0.4.0: small labels above the filter controls
+	LABEL_SEARCH = "Search",
+	LABEL_CLASS = "Class",
+	LABEL_PROF = "Profession",
+	LABEL_SHOW = "Show",
+	LABEL_CATEGORY = "Category",
+	LABEL_MEMBER = "Member",
+	LABEL_VIEW = "View",
+	LABEL_FILTER = "Filter",
 }
 
 local esES = {
@@ -391,6 +400,15 @@ local esES = {
 	TOOLTIP_CLICK = "Clic: abrir / cerrar",
 	TOOLTIP_HIDE = "/kht minimap: ocultar o mostrar este botón",
 	WITH_ADDON = "%d con Cachetedad",
+	-- 0.4.0: etiquetas pequeñas sobre los controles de filtro
+	LABEL_SEARCH = "Buscar",
+	LABEL_CLASS = "Clase",
+	LABEL_PROF = "Profesión",
+	LABEL_SHOW = "Mostrar",
+	LABEL_CATEGORY = "Categoría",
+	LABEL_MEMBER = "Miembro",
+	LABEL_VIEW = "Vista",
+	LABEL_FILTER = "Filtro",
 }
 
 local locale = type(GetLocale) == "function" and GetLocale() or "enUS"

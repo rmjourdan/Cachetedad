@@ -402,6 +402,7 @@ local function build(panel, f)
 	chips = F.Chips(panel, { { "feed", L.NEWS_FEED }, { "levels", L.NEWS_LEVELS }, { "profs", L.NEWS_PROFS } }, 150,
 		function(key) view = key; UI.Sound("IG_MAINMENU_OPTION_CHECKBOX_ON"); UI.Refresh() end)
 	F.InStrip(chips.first, top, 1, 0)
+	F.LabelAbove(chips.first, L.LABEL_VIEW)
 	counts = F.Text(panel, "label", "LEFT", 400)
 	F.InStripText(counts, top, 2, 2)
 
@@ -413,6 +414,7 @@ local function build(panel, f)
 		F.Choose(self, L.FEED_ALL, opts, function() return kind end, function(v) kind = v; UI.Refresh() end)
 	end)
 	F.InStrip(kindBtn, top, 2, 0, true)
+	F.LabelAbove(kindBtn, L.LABEL_FILTER)
 	F.Headers(feedView, body, 10, -4, { { key = "event", label = L.COL_EVENT, w = 640 },
 		{ key = "when", label = L.COL_WHEN, w = 100, justify = "RIGHT" } })
 	list = F.List(feedView, "CachetedadFeedList", F.RowsIn(INSET_H - 30), buildRow, fillRow)

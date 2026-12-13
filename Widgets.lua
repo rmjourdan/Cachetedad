@@ -98,11 +98,14 @@ function F.SectionHead(parent, anchor, text, x, y, rightEdge)
 end
 
 -- A small grey uppercase label set above a control (label over control, never beside it).
-function F.LabelAbove(control, text)
-	local t = F.Text(control:GetParent(), "caption", "LEFT", control:GetWidth())
+-- F.labels lists them all (a test checks every one fits).
+F.labels = {}
+function F.LabelAbove(control, text, width)
+	local t = F.Text(control:GetParent(), "caption", "LEFT", width or control:GetWidth())
 	t:SetText(text:upper())
 	t:SetPoint("BOTTOMLEFT", control, "TOPLEFT", 1, SIZE.gapSmall)
 	control.caption = t
+	F.labels[#F.labels + 1] = t
 	return t
 end
 
@@ -619,11 +622,11 @@ function F.Window(name, title, portrait, place)
 	return f
 end
 
--- Puts a control on line 1 or 2 of the window's strip, x from its left edge (or, with fromRight,
--- x from its right edge).
+-- Puts a control on line 1 or 2 of the window's strip (under that line's label row), x from its
+-- left edge (or, with fromRight, x from its right edge).
 function F.InStrip(control, strip, line, x, fromRight)
 	control:ClearAllPoints()
-	local y = -(line - 1) * SIZE.line
+	local y = -(line - 1) * SIZE.line - SIZE.labelRow
 	if fromRight then control:SetPoint("TOPRIGHT", strip, "TOPRIGHT", -x, y)
 	else control:SetPoint("TOPLEFT", strip, "TOPLEFT", x, y) end
 	return control
@@ -632,7 +635,7 @@ end
 -- Puts a line of text on line 1 or 2 of the strip, centred on that line's controls.
 function F.InStripText(fs, strip, line, x)
 	fs:ClearAllPoints()
-	fs:SetPoint("TOPLEFT", strip, "TOPLEFT", x, -(line - 1) * SIZE.line - 5)
+	fs:SetPoint("TOPLEFT", strip, "TOPLEFT", x, -(line - 1) * SIZE.line - SIZE.labelRow - 5)
 	return fs
 end
 
