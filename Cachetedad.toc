@@ -20,6 +20,7 @@ Index.lua
 Missing.lua
 Browse.lua
 Character.lua
+Professions.lua
 Theme.lua
 Widgets.lua
 UI.lua
@@ -27,7 +28,7 @@ CharacterPanel.lua
 RosterPanel.lua
 SearchPanel.lua
 MissingPanel.lua
-Professions.lua
+ProfessionsPanel.lua
 Feed.lua
 Minimap.lua
 Tooltip.lua
