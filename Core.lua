@@ -12,7 +12,9 @@ function ns.Count(name, n) ns.diag[name] = (ns.diag[name] or 0) + (n or 1) end
 -- An error value as text for /kht diag: never raises (a secret cannot be converted).
 function ns.ErrText(err)
 	if ns.IsSecret(err) then return "<secret>" end
-	return tostring(err)
+	local ok, text = pcall(tostring, err)
+	if ok and type(text) == "string" then return text end
+	return "<" .. type(err) .. ">"   -- an object whose __tostring raises
 end
 
 -- Runs fn like pcall. xpcall's handler runs where the error happened, before the stack unwinds,
@@ -204,6 +206,7 @@ end
 
 -- Reads the guild name; fires HMD_GUILD(guildKey) when it becomes known or changes.
 function ns.RefreshGuild()
+	ns.guildChecked = true
 	local name
 	if ns.Call(_G.IsInGuild) then name = ns.Clean(ns.Call(_G.GetGuildInfo, "player")) end
 	local gk

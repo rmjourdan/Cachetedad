@@ -235,6 +235,8 @@ local enUS = {
 	ERR_COPY_MESSAGE = "Message: %s",
 	ERR_COPY_STACK = "Stack:",
 	ERR_COPY_LOCALS = "Locals:",
+	ERR_OMITTED = "... %d more not shown",
+	ERR_LOCALS_CUT = "... the game cut this list short",
 	ERR_PEER_WHO = "Reported by: %s",
 	ERR_PEER_HINT = "The full text stays on their computer: they can copy it from their own /kht errors.",
 }
@@ -473,6 +475,8 @@ local esES = {
 	ERR_COPY_MESSAGE = "Mensaje: %s",
 	ERR_COPY_STACK = "Pila:",
 	ERR_COPY_LOCALS = "Variables locales:",
+	ERR_OMITTED = "... %d más sin mostrar",
+	ERR_LOCALS_CUT = "... el juego cortó esta lista",
 	ERR_PEER_WHO = "Informado por: %s",
 	ERR_PEER_HINT = "El texto completo queda en su equipo: puede copiarlo desde su propio /kht errores.",
 }

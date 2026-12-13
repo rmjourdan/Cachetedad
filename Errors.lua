@@ -16,7 +16,7 @@ E.FIRST_DELAY = 10      -- seconds before a summary goes out, so the count of a 
 E.GAP = 60              -- seconds between two summaries
 E.SESSION_CAP = 5       -- summaries one session sends
 E.NOTICE_CAP = 5        -- chat lines for guildmates' reports per session
-local MAX_MSG, MAX_STACK, MAX_LOCALS, WIRE_MSG = 300, 2500, 1500, 100
+local MAX_MSG, MAX_STACK, MAX_LOCALS, WIRE_MSG = 300, 2500, 1500, 100   -- bytes
 -- How far up the stack capture() looks for the failing code. Between our handler and it sit the
 -- client's own frames, other addons' links in the handler chain and their tail calls (the client
 -- logged twelve of those for one error), so the level is found by the error's place, never fixed.
@@ -30,9 +30,12 @@ local prev              -- the handler that was there before ours
 ---------------------------------------------------------------------------
 -- Pure rules (tested headless)
 ---------------------------------------------------------------------------
--- "Interface/AddOns/Cachetedad/Index.lua" (either slash) -> "Index.lua"; nil for any other folder.
+-- "Interface/AddOns/Cachetedad/Index.lua" (either slash, any case of the first two folders) ->
+-- "Index.lua"; also the short "Cachetedad/Index.lua". nil for any other folder, a look-alike, or a
+-- folder named Cachetedad somewhere inside another addon.
 local function ownFile(path)
-	return path:match("[/\\]Cachetedad[/\\]([^/\\]+%.lua)$") or path:match("^Cachetedad[/\\]([^/\\]+%.lua)$")
+	return path:match("^[Ii][Nn][Tt][Ee][Rr][Ff][Aa][Cc][Ee][/\\][Aa][Dd][Dd][Oo][Nn][Ss][/\\]Cachetedad[/\\]([^/\\]+%.lua)$")
+		or path:match("^Cachetedad[/\\]([^/\\]+%.lua)$")
 end
 
 -- The place of an error: file, line and the message without its place, when it is ours. The
@@ -65,12 +68,125 @@ local function clean(s, max)
 	return s
 end
 
+-- One line of a stack or locals dump, cleaned, at most max bytes; a cut line ends in "...".
+local function cutLine(s, max)
+	s = clean(s, #s)
+	if #s > max then s = clean(s, max - 3) .. "..." end
+	return s
+end
+
+-- text cut at whole lines to at most max bytes (each line cleaned and at most 200 bytes); the
+-- lines that do not fit are counted in a last line. Used for the stack.
+function E.CutLines(text, max)
+	local lines = {}
+	for line in ((text:gsub("\n+$", "")) .. "\n"):gmatch("([^\n]*)\n") do lines[#lines + 1] = cutLine(line, 200) end
+	local whole = table.concat(lines, "\n")
+	if #whole <= max then return whole end
+	local budget, size, n = max - #L.ERR_OMITTED - 8, 0, 0
+	while n < #lines and size + #lines[n + 1] + 1 <= budget do n = n + 1; size = size + #lines[n] + 1 end
+	return table.concat(lines, "\n", 1, n) .. "\n" .. L.ERR_OMITTED:format(#lines - n)
+end
+
+-- Variable names an error message quotes ("attempt to index local 'b'", "field 'closed'").
+local function namedIn(msg)
+	local out = {}
+	for name in msg:gmatch("'([%a_][%w_]*)'") do out[#out + 1] = name end
+	return out
+end
+
+-- True when the locals text lo has every variable the message names, or the message names none.
+local function hasNamed(lo, msg)
+	for _, name in ipairs(namedIn(msg)) do
+		if not (lo and ("\n" .. lo):find("\n%s*" .. name .. " = ")) then return false end
+	end
+	return true
+end
+
+-- The failing frame's locals, chosen and cut to what helps find the bug; they stay on this
+-- computer. The client's dump has one variable per line at column 0 ("b = nil", "a = <table> {")
+-- with a table's fields indented under it. The variables the message names come first, then the
+-- others in their order, then the big or noisy ones as one short line each (the locale table, the
+-- namespace, frames, functions, temporaries). A table keeps its first-level fields only, whole
+-- entries only, inside the budget, and a last line says how many were left out.
+local LOC_VARS, LOC_LINE, LOC_TABLE, LOC_FIELDS = 12, 96, 240, 12
+local NOISY = { L = true, ns = true, _G = true }
+
+function E.Locals(raw, msg)
+	local entries, depth, cur = {}, 0, nil
+	for line in (raw .. "\n"):gmatch("([^\n]*)\n") do
+		local text = line:match("^%s*(.-)%s*$")
+		if depth == 0 and line:match("^[^%s}]") then
+			cur = { head = text, name = text:match("^(.-) = ") or text, fields = {}, n = 0 }
+			entries[#entries + 1] = cur
+			if text:sub(-1) == "{" then depth = 1 end
+		elseif cur and depth > 0 and text ~= "" then
+			if text == "}" then
+				depth = depth - 1
+			else
+				if depth == 1 then
+					cur.n = cur.n + 1
+					cur.fields[#cur.fields + 1] = text:sub(-1) == "{" and (text .. "...}") or text
+				end
+				if text:sub(-1) == "{" then depth = depth + 1 end
+			end
+		end
+	end
+	local named = {}
+	for _, name in ipairs(namedIn(msg)) do named[name] = true end
+	local first, rest, noisy = {}, {}, {}
+	for _, e in ipairs(entries) do
+		local value = e.head:match(" = (.*)$") or ""
+		local isTable = e.head:sub(-1) == "{"
+		local hit = named[e.name]
+		for _, f in ipairs(e.fields) do if named[f:match("^(.-) = ") or ""] then hit = true end end
+		local block
+		if not hit and (NOISY[e.name] or e.name == "(*temporary)" or value:find("^<function>") or value:find("^<userdata>")
+			or e.n > LOC_FIELDS or (e.fields[1] and e.fields[1]:find("^0 = <userdata>"))) then
+			block = isTable and cutLine(("%s = <table> {%d fields}"):format(e.name, e.n), LOC_LINE) or cutLine(e.head, LOC_LINE)
+			noisy[#noisy + 1] = block
+		else
+			local lines = { cutLine(e.head, LOC_LINE) }
+			if isTable then
+				local size, kept = #lines[1], 0
+				for _, f in ipairs(e.fields) do
+					local fl = " " .. cutLine(f, LOC_LINE)
+					if size + #fl + 1 > LOC_TABLE then break end
+					lines[#lines + 1], size, kept = fl, size + #fl + 1, kept + 1
+				end
+				if kept < e.n then lines[#lines + 1] = " " .. L.ERR_OMITTED:format(e.n - kept) end
+				lines[#lines + 1] = "}"
+			end
+			block = table.concat(lines, "\n")
+			if hit then first[#first + 1] = block else rest[#rest + 1] = block end
+		end
+	end
+	local out, size, left = {}, 0, 0
+	local budget = MAX_LOCALS - #L.ERR_OMITTED - #L.ERR_LOCALS_CUT - 16
+	for _, group in ipairs({ first, rest, noisy }) do
+		for _, block in ipairs(group) do
+			if #out < LOC_VARS and size + #block + 1 <= budget then
+				out[#out + 1], size = block, size + #block + 1
+			else
+				left = left + 1
+			end
+		end
+	end
+	if left > 0 then out[#out + 1] = L.ERR_OMITTED:format(left) end
+	if depth > 0 then out[#out + 1] = L.ERR_LOCALS_CUT end   -- the dump itself ends inside a table
+	return table.concat(out, "\n")
+end
+
 local function key(v, f, l, m) return v .. "|" .. f .. "|" .. l .. "|" .. m end
 
 local function validOwn(e)
 	return type(e) == "table" and type(e.k) == "string" and type(e.v) == "string" and type(e.f) == "string"
 		and type(e.l) == "number" and type(e.m) == "string" and type(e.n) == "number" and type(e.at) == "number"
 end
+
+-- Optional fields of an own entry and their type: first seen, stack, locals, and the character,
+-- client version, build and locale the stored sample was taken with (0.5.1; older entries lack
+-- them and show "?").
+local OPTIONAL = { first = "number", st = "string", lo = "string", who = "string", cv = "string", cb = "string", cl = "string" }
 
 -- The summary that goes to the guild: version, place, the start of the message, the count.
 function E.Summary(e)
@@ -95,34 +211,45 @@ local function toFront(list, i)
 	return e
 end
 
-local sentKeys, sentCount, outbox, sending, lastSend = {}, 0, {}, false, nil
+local sentKeys, sentCount, outbox, sending, lastSend, inFlight = {}, 0, {}, false, nil, nil
+local POLL = 5          -- seconds between looks at a summary still waiting in the send queue
 
 local function now() return (GetTime and GetTime()) or 0 end
 
--- Summaries leave from a timer, never from inside the handler: the first after FIRST_DELAY, the
--- next GAP after the one before.
+-- Summaries leave from a timer, never from inside the handler: the first FIRST_DELAY after it is
+-- queued, each next one GAP after the one before really left. Combat can hold the send queue, so
+-- the gap counts from the send, not from the hand-off. A summary belongs to the guild it was
+-- recorded in and never goes to another one.
 local function pump()
 	if sending or not outbox[1] then return end
 	sending = true
 	local wait = E.FIRST_DELAY
-	if lastSend then wait = math.max(wait, lastSend + E.GAP - now()) end
+	if inFlight then wait = POLL
+	elseif lastSend then wait = math.max(wait, lastSend + E.GAP - now()) end
 	ns.After(wait, function()
 		sending = false
-		local e = table.remove(outbox, 1)
-		if e and ns.Sync and ns.guildKey then   -- no guild, no summary (and no send queue left ticking)
-			lastSend = now()
-			ns.Sync.Broadcast("err:" .. e.k, E.Summary(e))
+		if inFlight then
+			if ns.Net.IsQueued(inFlight) then return pump() end
+			inFlight = nil   -- sent (lastSend holds when) or dropped
+			if lastSend and now() < lastSend + E.GAP then return pump() end
+		end
+		local item = table.remove(outbox, 1)
+		-- no guild, no summary (and no send queue left ticking)
+		if item and ns.Sync and ns.guildKey and (item.g == nil or item.g == ns.guildKey) then
+			inFlight, lastSend = "err:" .. item.e.k, now()
+			ns.Sync.Broadcast(inFlight, E.Summary(item.e), function() lastSend = now() end)
 		end
 		pump()
 	end)
 end
 
--- Marked as sent before anything is queued: an error inside the send path cannot loop.
+-- Marked as sent before anything is queued: an error inside the send path cannot loop. g: the
+-- guild at the time (false: none), or nil before the guild was first read (it is this session's).
 local function queueSummary(e)
 	if sentKeys[e.k] or sentCount >= E.SESSION_CAP then return end
 	sentKeys[e.k] = true
 	sentCount = sentCount + 1
-	outbox[#outbox + 1] = e
+	outbox[#outbox + 1] = { e = e, g = ns.guildChecked and (ns.guildKey or false) or nil }
 	pump()
 end
 
@@ -133,16 +260,60 @@ local function readable(fn, ...)
 	return nil
 end
 
+-- The failing frame is the first one whose place is the error's: the stack starts there and the
+-- locals are that frame's. Not found: the stack from here and no locals.
+local function sample(file, line, msg)
+	for lv = 2, MAX_LEVEL do
+		local top = readable(_G.debugstack, lv, 1, 0)
+		if not top then break end
+		local p, ln = top:match("^[^\n]*"):match("([^%s%[%]<>]+%.lua)%]?:(%d+):")
+		if p and ownFile(p) == file and tonumber(ln) == line then
+			local raw = readable(_G.debuglocals, lv)
+			local ok, lo = pcall(E.Locals, raw or "", msg)
+			return readable(_G.debugstack, lv, 20, 10), raw and ok and lo ~= "" and lo or nil
+		end
+	end
+	return readable(_G.debugstack, 2, 30, 10), nil
+end
+
+-- The client version, build and locale, as text (nil when the client does not say).
+local function client()
+	local function text(v)
+		if (type(v) == "string" or type(v) == "number") and not ns.IsSecret(v) then return clean(tostring(v), 40) end
+	end
+	local ok, version, build = pcall(_G.GetBuildInfo)
+	local okL, loc = pcall(_G.GetLocale)
+	return ok and text(version) or nil, ok and text(build) or nil, okL and text(loc) or nil
+end
+
+local noName = {}       -- entries recorded before our name was known; named at login
+local resampled = {}    -- key -> times a repeat replaced its sample this session
+local owed = false      -- an error is waiting for the player's one chat line
+local chatReady = false -- login is done: a line printed now is seen
+
+local function notify()
+	if owed and chatReady and not noticed then
+		noticed = true
+		ns.Print(L.ERR_NOTICE_OWN)
+	end
+end
+
+-- Stores this occurrence's stack, locals and context as the entry's sample.
+local function keep(e, stack, lo)
+	e.st, e.lo = stack and E.CutLines(stack, MAX_STACK) or "", lo
+	e.who = ns.me and ns.me.key or nil
+	if not e.who then noName[#noName + 1] = e end
+	e.cv, e.cb, e.cl = client()
+end
+
 local function capture(msg, placedOnly)
 	if type(msg) ~= "string" or ns.IsSecret(msg) then return end
-	local stack
 	local file, line, text = E.Parse(msg)
 	if not file then
 		-- another addon's place: not ours. A guard's error without a place is a client API
 		-- refusing (the guard itself is the first frame of ours on the stack): not ours either.
 		if placedOnly or msg:find("^[^%s%[%]]-%.lua:%d+:") then return end
-		stack = readable(_G.debugstack, 2, 30, 10)
-		file, line, text = E.Parse(msg, stack)
+		file, line, text = E.Parse(msg, readable(_G.debugstack, 2, 30, 10))
 		if not file then return end
 	end
 	text = clean(text, MAX_MSG)
@@ -153,30 +324,21 @@ local function capture(msg, placedOnly)
 	end
 	if e then
 		e.n, e.at = e.n + 1, at
-	else
-		-- the failing frame is the first one at the error's place: the stack starts there and the
-		-- locals are that frame's; not found, the stack stays as it is and no locals are kept
-		local want, lo = "Cachetedad[/\\]" .. (file:gsub("%.", "%%.")) .. "%]?:" .. line .. ":", nil
-		for lv = 2, MAX_LEVEL do
-			local top = readable(_G.debugstack, lv, 1, 0)
-			if not top then break end
-			if top:match("^[^\n]*"):find(want) then
-				stack = readable(_G.debugstack, lv, 20, 10)
-				lo = readable(_G.debuglocals, lv)
-				break
-			end
+		-- a repeat replaces a sample that lacks the variable the message names (a few times a session)
+		if not hasNamed(e.lo, text) and (resampled[k] or 0) < 3 then
+			resampled[k] = (resampled[k] or 0) + 1
+			local stack, lo = sample(file, line, text)
+			if lo and hasNamed(lo, text) then keep(e, stack, lo) end
 		end
-		stack = stack or readable(_G.debugstack, 2, 30, 10)
-		e = { k = k, v = ns.VERSION, f = file, l = line, m = text, n = 1, at = at, first = at,
-			st = stack and stack:sub(1, MAX_STACK) or "", lo = lo and lo:sub(1, MAX_LOCALS) or nil }
+	else
+		e = { k = k, v = ns.VERSION, f = file, l = line, m = text, n = 1, at = at, first = at }
+		keep(e, sample(file, line, text))
 		table.insert(list, 1, e)
 		while #list > E.MAX_OWN do table.remove(list) end
 	end
 	ns.Count("ownError")
-	if not noticed and ns.db then
-		noticed = true
-		ns.Print(L.ERR_NOTICE_OWN)
-	end
+	owed = true
+	notify()
 	queueSummary(e)
 	if E.OnChange then E.OnChange() end
 end
@@ -212,7 +374,11 @@ end
 ns.On("HMD_DB", function()
 	local list = {}
 	for _, e in ipairs(type(ns.db.errors) == "table" and ns.db.errors or {}) do
-		if validOwn(e) and #list < E.MAX_OWN then list[#list + 1] = e end
+		if validOwn(e) and #list < E.MAX_OWN then
+			-- an optional field of another type (an older or damaged save) goes, never the entry
+			for f, t in pairs(OPTIONAL) do if e[f] ~= nil and type(e[f]) ~= t then e[f] = nil end end
+			list[#list + 1] = e
+		end
 	end
 	pending = pending or {}
 	for i = #pending, 1, -1 do
@@ -225,6 +391,14 @@ ns.On("HMD_DB", function()
 	while #list > E.MAX_OWN do table.remove(list) end
 	ns.db.errors = list
 	pending = nil
+end)
+
+-- Login: an error from before it gets its one chat line now, and its character's name.
+ns.On("HMD_LOGIN", function()
+	chatReady = true
+	for _, e in ipairs(noName) do if not e.who and ns.me then e.who = ns.me.key end end
+	noName = {}
+	notify()
 end)
 
 ---------------------------------------------------------------------------
@@ -303,7 +477,7 @@ function E.Rows()
 	end
 	local rows = {}
 	for _, e in ipairs(own()) do
-		if validOwn(e) then rows[#rows + 1] = { own = true, entry = e, who = ns.me and ns.me.key, v = e.v, f = e.f, l = e.l, m = e.m, n = e.n, at = e.at } end
+		if validOwn(e) then rows[#rows + 1] = { own = true, entry = e, who = e.who, v = e.v, f = e.f, l = e.l, m = e.m, n = e.n, at = e.at } end
 	end
 	for _, r in ipairs(g and E.Reports() or {}) do
 		if type(r) == "table" and type(r.who) == "string" and validOwn(r) then
@@ -315,15 +489,18 @@ function E.Rows()
 	return rows, newest
 end
 
-local function when(t) return date and date("%Y-%m-%d %H:%M", t) or tostring(t) end
+local function when(t)
+	if type(t) ~= "number" then return "?" end
+	return date and date("%Y-%m-%d %H:%M", t) or tostring(t)
+end
 
 -- The full text of an own error, to copy and paste where the guild talks: the addon version and
 -- the client build first, then where, the message, the stack and the locals.
 function E.CopyText(e)
-	local version, build = ns.Call(_G.GetBuildInfo)
+	-- the client of the stored sample, not the one reading it now; "?" for an entry from before 0.5.1
 	local out = {
 		L.ERR_COPY_HEAD:format(e.v),
-		L.ERR_COPY_CLIENT:format(tostring(version or "?"), tostring(build or "?"), tostring(ns.Call(_G.GetLocale) or "?")),
+		L.ERR_COPY_CLIENT:format(e.cv or "?", e.cb or "?", e.cl or "?"),
 		L.ERR_COPY_WHEN:format(when(e.first or e.at), when(e.at), e.n),
 		L.ERR_COPY_WHERE:format(e.f .. ":" .. e.l),
 		L.ERR_COPY_MESSAGE:format(e.m),

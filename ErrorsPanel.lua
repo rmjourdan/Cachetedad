@@ -18,9 +18,15 @@ local COLS = {
 	{ key = "msg", label = L.ERR_COL_MESSAGE, w = 250 },
 }
 local frame, list, copy, toggle, counts, empty, selected
+local drawing = false
 
-local function refresh()
-	if not frame or not frame:IsShown() then return end
+-- What any entry can say even when its full text cannot be built: version, place, message.
+local function plain(e)
+	return table.concat({ L.ERR_COPY_HEAD:format(tostring(e.v)), L.ERR_COPY_WHERE:format(tostring(e.f) .. ":" .. tostring(e.l)),
+		L.ERR_COPY_MESSAGE:format(tostring(e.m)) }, "\n")
+end
+
+local function draw()
 	local rows, newest = E.Rows()
 	local mine = 0
 	for _, r in ipairs(rows) do
@@ -35,9 +41,17 @@ local function refresh()
 	counts:SetText(L.ERR_COUNTS:format(mine, #rows - mine))
 	empty:SetShown(#rows == 0)
 	if not found then copy:SetCopyText(L.ERR_NONE)
-	elseif found.own then copy:SetCopyText(E.CopyText(found.entry))
-	else copy:SetCopyText(E.PeerText(found.entry)) end
+	else copy:SetCopyText(ns.Call(found.own and E.CopyText or E.PeerText, found.entry) or plain(found.entry)) end
 	toggle:SetOn(E.NoticesOn())
+end
+
+-- An error while drawing is recorded like any other, but never schedules another refresh: the
+-- capture's E.OnChange waits while this runs (a failing refresh would otherwise loop on a timer).
+local function refresh()
+	if drawing or not frame or not frame:IsShown() then return end
+	drawing = true
+	ns.Protect(draw)
+	drawing = false
 end
 
 local function buildRow(parent)
@@ -108,7 +122,7 @@ local function create()
 end
 
 E.OnChange = function()
-	if frame and frame:IsShown() then ns.Debounce("errors", 0.3, refresh) end
+	if not drawing and frame and frame:IsShown() then ns.Debounce("errors", 0.3, refresh) end
 end
 
 local function open()

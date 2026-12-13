@@ -125,14 +125,14 @@ local function codec()
 	return Sync.codec
 end
 
-function Sync.Broadcast(qkey, msg)
+function Sync.Broadcast(qkey, msg, onSent)
 	local c = codec()
 	if not c then ns.Count("nocodec"); return false end
 	local payload = c.encode(msg)
 	if type(payload) ~= "string" then ns.Count("encodeError"); return false end
 	local parts = ns.Wire.Split(payload, ns.Wire.NewId())
 	if not parts then ns.Count("tooBig"); return false end
-	ns.Net.Send(qkey, parts)
+	ns.Net.Send(qkey, parts, onSent)
 	return true
 end
 

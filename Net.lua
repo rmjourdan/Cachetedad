@@ -7,7 +7,7 @@ ns.Net = Net
 -- ponytail: fixed conservative rate (burst 4, then 1 part/s); raise after measuring with /kht diag.
 local BURST, RATE, TICK, PAUSE, MAX_TRIES = 4, 1.0, 0.25, 3, 5
 
-local queue = {}          -- { key, parts, i, tries }
+local queue = {}          -- { key, parts, i, tries, onSent }
 local tokens, lastRefill, pausedUntil = BURST, 0, 0
 local ticker
 local heldReason
@@ -96,6 +96,7 @@ function Net.Pump()
 			if m.i > #m.parts then
 				table.remove(queue, 1)
 				ns.Count("sentMsgs")
+				if m.onSent then m.onSent() end
 			end
 		elseif c == "wait" then
 			ns.Count("throttled")
@@ -117,10 +118,11 @@ local function start()
 end
 
 -- Queues a logical message. A queued message with the same key that has not started sending is
--- replaced, so data that changes often goes out once.
-function Net.Send(key, parts)
+-- replaced, so data that changes often goes out once. onSent (optional) runs when its last part
+-- has left; never for a message that is dropped.
+function Net.Send(key, parts, onSent)
 	if type(parts) ~= "table" or #parts == 0 then return end
-	local entry = { key = key, parts = parts, i = 1, tries = 0 }
+	local entry = { key = key, parts = parts, i = 1, tries = 0, onSent = onSent }
 	if key then
 		for idx = 1, #queue do
 			local q = queue[idx]
