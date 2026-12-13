@@ -237,15 +237,20 @@ local function flatten(counts)
 	return out
 end
 
+-- Item counts of the given containers, and whether a read failed (a slot count that is not a
+-- number, or a call that raised): a failed read is not an empty container.
 local function scanContainers(bags)
 	local C = C_Container
 	local numSlots = C and C.GetContainerNumSlots or _G.GetContainerNumSlots
-	local counts = {}
+	local counts, failed = {}, false
 	for _, bag in ipairs(bags) do
-		for slot = 1, ns.Call(numSlots, bag) or 0 do
+		local slots = ns.Clean(ns.Call(numSlots, bag))
+		if type(slots) ~= "number" then failed = true end
+		for slot = 1, type(slots) == "number" and slots or 0 do
 			local id, count
 			if C and C.GetContainerItemInfo then
-				local info = ns.Call(C.GetContainerItemInfo, bag, slot)
+				local ok, info = pcall(C.GetContainerItemInfo, bag, slot)
+				if not ok then failed = true end
 				if type(info) == "table" then id, count = ns.Clean(info.itemID), ns.Clean(info.stackCount) end
 			else
 				local _, n, _, _, _, _, _, _, _, itemID = ns.Call(_G.GetContainerItemInfo, bag, slot)
@@ -254,7 +259,7 @@ local function scanContainers(bags)
 			if type(id) == "number" then counts[id] = (counts[id] or 0) + (type(count) == "number" and count or 1) end
 		end
 	end
-	return counts
+	return counts, failed
 end
 
 function Collect.BagIds()
@@ -304,12 +309,14 @@ function Collect.PublishInventory(withBank)
 	local d = old and type(old.d) == "table" and old.d or {}
 	local k, ka = d.k, d.ka
 	if type(k) ~= "table" or (ka ~= nil and type(ka) ~= "number") then k, ka = nil, nil end
-	local data = { b = flatten(scanContainers(Collect.BagIds())), e = Collect.Worn(), k = k, ka = ka }
-	if withBank and bankOpen then
-		data.k = flatten(scanContainers(Collect.BankIds()))
-		data.ka = ns.Now()
+	local data = { b = flatten((scanContainers(Collect.BagIds()))), e = Collect.Worn(), k = k, ka = ka }
+	local reading = withBank and bankOpen
+	if reading then
+		local bank, failed = scanContainers(Collect.BankIds())
+		if failed then ns.Count("bankReadFailed")   -- keep the last read rather than publish an empty bank
+		else data.k, data.ka = flatten(bank), ns.Now() end
 	end
-	ns.Events.SeeInventory(data, withBank)
+	ns.Events.SeeInventory(data, reading)
 	ns.Sync.Publish("i", data)
 end
 
@@ -326,7 +333,8 @@ end
 
 -- Bags change constantly while playing: publish at most every two minutes.
 local function inventorySoon() ns.Idle("inventory", 120, function() Collect.PublishInventory(bankOpen) end) end
-ns.On("HMD_READY", function() ns.Idle("inventory", 6, function() Collect.PublishInventory(false) end) end)
+-- the bank too when it is still open by then (it may have been opened before we were ready)
+ns.On("HMD_READY", function() ns.Idle("inventory", 6, function() Collect.PublishInventory(true) end) end)
 ns.On("BAG_UPDATE_DELAYED", function() if ns.ready then inventorySoon() end end)
 ns.On("PLAYER_EQUIPMENT_CHANGED", function() if ns.ready then inventorySoon() end end)
 ns.On("BANKFRAME_OPENED", function()
