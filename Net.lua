@@ -148,11 +148,9 @@ function Net.IsQueued(key)
 	return false
 end
 
--- Drops the queued messages with this key that have not started sending; with started, a message
--- half sent too (peers expire its parts).
-function Net.Drop(key, started)
+function Net.Drop(key)
 	for idx = #queue, 1, -1 do
-		if queue[idx].key == key and (started or queue[idx].i == 1) then table.remove(queue, idx) end
+		if queue[idx].key == key and queue[idx].i == 1 then table.remove(queue, idx) end
 	end
 end
 

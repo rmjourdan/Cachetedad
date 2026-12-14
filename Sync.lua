@@ -161,17 +161,6 @@ function Sync.Hello()
 	return Sync.Broadcast("hello", { t = "h", v = ns.VERSION, p = ns.PROTO, d = Sync.Digest(g.recs) })
 end
 
--- A departed member's inventory and recipes were deleted (Roster.lua): nothing of them goes out any
--- more, queued or half sent (a relay still waiting finds no record and sends nothing); a queued
--- hello, even half sent, is built again.
-function Sync.Forget(key)
-	for _, coll in ipairs({ "i", "r" }) do ns.Net.Drop("r:" .. coll .. ":" .. key, true) end
-	if ns.Net.IsQueued("hello") then
-		ns.Net.Drop("hello", true)
-		Sync.Hello()
-	end
-end
-
 -- While the guild's name cannot be read (a loading screen), our own reads are not stored or sent:
 -- the guild may have changed. The latest read of each collection is staged here, in memory, for
 -- the membership we were last verified in: when that same guild is read again it is published
@@ -249,11 +238,6 @@ local function onRecord(g, sender, msg)
 	local limit = now and now >= EPOCH and now + Sync.SKEW or nil
 	if limit and ns.Finite(msg.at) and msg.at > limit then
 		ns.Count("rejected.future")
-		return
-	end
-	-- the inventory and recipes of a member gone over 30 days are not taken back (Roster.lua)
-	if (coll == "i" or coll == "r") and type(key) == "string" and ns.Roster.Departed(g, key) then
-		ns.Count("rejected.departed")
 		return
 	end
 	local rec = { rev = msg.rev, at = msg.at, d = msg.d }
