@@ -170,6 +170,19 @@ end)
 -- Epic items: what is new in bags and gear since the last scan. The first scan ever, and
 -- anything seen while the bank is open, only mark items as seen (CachetedadDB.epics, local).
 local MAX_SEEN = 2000   -- ponytail: seen item ids per character; old ones may report again once
+-- A full set forgets every id this read does not hold (bags, gear, the last bank read), so what is
+-- held now is always remembered.
+local function evict(seen, data)
+	local held = {}
+	for _, list in ipairs({ data.b, data.e, data.k }) do
+		for i = 1, (type(list) == "table" and #list or 0) - 1, 2 do held[list[i]] = true end
+	end
+	local n = 0
+	for item in pairs(seen.ids) do
+		if held[item] then n = n + 1 else seen.ids[item] = nil end
+	end
+	seen.n = n
+end
 local function quality(itemID)
 	local q = ns.Call(C_Item and C_Item.GetItemQualityByID, itemID)
 	if q == nil then q = select(3, ns.Call(_G.GetItemInfo, itemID)) end
@@ -195,6 +208,7 @@ function Events.SeeInventory(data, bankOpen)
 			if type(item) == "number" and not seen.ids[item] then
 				local q = quality(item)
 				if q or first or bankOpen then
+					if seen.n >= MAX_SEEN then evict(seen, data) end
 					if seen.n < MAX_SEEN then seen.ids[item] = true; seen.n = seen.n + 1 end
 					if q and q >= 4 and not first and not bankOpen and list ~= data.k then add(ITEM, item, 0) end
 				end
