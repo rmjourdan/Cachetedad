@@ -245,10 +245,12 @@ end
 
 local MAX_RESULTS = 200
 
--- names: { item = fn(id) -> name|nil, spell = fn(id) -> name|nil }; online(key) -> bool.
--- Returns results { kind = "has"|"bank"|"worn"|"craft", key, item, spell, count, online } and the
--- number of ids whose name was not loaded yet.
-function Index.Search(q, names, online)
+-- names: { item = fn(id) -> name|nil, spell = fn(id) -> name|nil }; online(key) -> bool;
+-- accept(r) -> bool, the panel's filters (optional), applied before the cut so a filtered match
+-- past the first MAX_RESULTS rows is kept. Returns results { kind = "has"|"bank"|"worn"|"craft",
+-- key, item, spell, count, online }, the number of ids whose name was not loaded yet, how many
+-- results passed the filters (more than shown when cut) and how many matched before them.
+function Index.Search(q, names, online, accept)
 	local out, missing = {}, 0
 	local function addItem(id)
 		for key, e in pairs(has[id] or {}) do
@@ -270,7 +272,7 @@ function Index.Search(q, names, online)
 			if not covered[key] then out[#out + 1] = { kind = "craft", key = key, spell = rid, count = 0 } end
 		end
 	end
-	if not q then return out, 0 end
+	if not q then return out, 0, 0, 0 end
 	if q.item then addItem(q.item)
 	elseif q.spell then addSpell(q.spell)
 	elseif q.text then
@@ -291,6 +293,13 @@ function Index.Search(q, names, online)
 		end
 	end
 	for _, r in ipairs(out) do r.online = online(r.key) and true or false end
+	local matched = #out
+	if accept then
+		local kept = {}
+		for _, r in ipairs(out) do if accept(r) then kept[#kept + 1] = r end end
+		out = kept
+	end
+	local total = #out
 	local order = { has = 1, worn = 2, bank = 3, craft = 4 }
 	table.sort(out, function(a, b)
 		if a.online ~= b.online then return a.online end
@@ -300,7 +309,7 @@ function Index.Search(q, names, online)
 		return a.key < b.key
 	end)
 	while #out > MAX_RESULTS do out[#out] = nil end
-	return out, missing
+	return out, missing, total, matched
 end
 
 -- Keep the index in step with the records: after a guild change it holds the new guild's records

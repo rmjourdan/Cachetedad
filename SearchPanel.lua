@@ -63,15 +63,12 @@ local function refresh(_, f)
 	for _, row in ipairs(Roster.Rows()) do seen[row.key] = row.seen end
 	local q = Index.ParseQuery(query)
 	if q then
-		local results, missing = Index.Search(q, names, Roster.IsOnline)
-		local kept = {}
-		for _, r in ipairs(results) do
-			if Browse.Accept(r, st, Roster.IsOnline, names) then kept[#kept + 1] = r end
-		end
+		local kept, missing, total, matched = Index.Search(q, names, Roster.IsOnline,
+			function(r) return Browse.Accept(r, st, Roster.IsOnline, names) end)
 		list:SetData(kept, reset)
 		-- results hidden by a filter are not "nobody has it"
-		empty:SetText(#kept == 0 and (#results > 0 and L.BROWSE_NONE or L.SEARCH_NONE) or "")
-		f.footer:SetText(L.SEARCH_FOOTER)
+		empty:SetText(#kept == 0 and (matched > 0 and L.BROWSE_NONE or L.SEARCH_NONE) or "")
+		f.footer:SetText(total > #kept and (L.SEARCH_FOOTER .. "  -  " .. L.SEARCH_MORE:format(#kept, total)) or L.SEARCH_FOOTER)
 		-- Names of items never seen on this client load later: search again when they arrive.
 		UI.waitingNames = missing > 0
 	else
