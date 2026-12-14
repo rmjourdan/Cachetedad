@@ -62,6 +62,8 @@ local function refresh(_, f)
 	-- a saved category that no longer exists (profession dropped, items gone) would hide everything
 	local cats = Browse.Categories(names)
 	if st.cat and Browse.Label(st.cat, cats, nil) == nil then st.cat = nil end
+	-- and a member filter whose member left the menu (gone from the guild, or another guild's)
+	if st.member and not Index.Contributors()[st.member] then st.member = nil end
 	seen = {}
 	for _, row in ipairs(Roster.Rows()) do seen[row.key] = row.seen end
 	local q = Index.ParseQuery(query)
@@ -277,18 +279,27 @@ ns.commands.buscar = function(rest) UI.SearchFor(rest) end
 ns.On("PLAYER_REGEN_ENABLED", function()
 	if afterCombat then afterCombat = false; searched = nil; UI.Refresh() end
 end)
+-- Another guild: nothing of the old one stays on screen or clickable, in combat too. The next
+-- refresh searches the new guild's records.
+ns.On("HMD_GUILD", function()
+	searched, searchFooter, afterCombat = nil, nil, false
+	if list then list:SetData({}, true) end
+end)
 ns.commands.search = ns.commands.buscar
 
--- Item data arrives after the client asked the server for it. Search mode searches again (the
--- name decides the match); browse mode refills the visible rows, and groups that sorted unnamed
--- items last sort again on the next refresh; an item whose class just arrived regroups the list.
-local regroup = false   -- an item of the merged events regrouped the list
+-- Item data arrives after the client asked the server for it. The browse groups learn it first
+-- (an item whose class just arrived regroups them; groups that sorted unnamed items last sort
+-- again), whatever the panel shows. Then search mode searches again (the name decides the match)
+-- and browse mode refills the visible rows. The merged events run one refresh: a full one when
+-- any of them needed it.
+local regroup = false   -- an item of the merged events regrouped the groups
+local research = false  -- a search of the merged events was waiting for names
 ns.On("GET_ITEM_INFO_RECEIVED", function()
-	if UI.waitingNames then ns.Debounce("names", 0.5, UI.Refresh); return end
 	regroup = Browse.NamesChanged() or regroup
-	if list and list.frame:IsVisible() then
+	research = UI.waitingNames or research
+	if research or (list and list.frame:IsVisible()) then
 		ns.Debounce("names", 0.5, function()
-			if regroup then regroup = false; UI.Refresh() else list:Refresh() end
+			if regroup or research then regroup, research = false, false; UI.Refresh() else list:Refresh() end
 		end)
 	end
 end)
