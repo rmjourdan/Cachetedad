@@ -193,8 +193,10 @@ local function current()
 	return nil, nil, rows
 end
 
+-- Only a page the player can see refreshes: one left open under another tab must not write the
+-- shared footer.
 function Character.Refresh()
-	if not (page and page:IsShown()) then return end
+	if not (page and page:IsVisible()) then return end
 	local row, index, rows = current()
 	if not row then Character.Close(); return end
 	local g = ns.GuildDB()
@@ -313,5 +315,5 @@ function Character.Build(panel, f, listView)
 end
 
 ns.On("GET_ITEM_INFO_RECEIVED", function()
-	if Character.Shown() then ns.Debounce("character-items", 0.5, Character.Refresh) end
+	if page and page:IsVisible() then ns.Debounce("character-items", 0.5, Character.Refresh) end
 end)

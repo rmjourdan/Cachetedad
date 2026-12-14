@@ -162,7 +162,7 @@ local function refresh(_, f)
 	list:SetData(Missing.Rows(shown, closed, query ~= ""), st.reset)
 	st.reset = nil
 	headers.Update()
-	local n = st.source and st.counts[st.source] or #found
+	local n = (st.source and (st.counts[st.source] or 0)) or #found   -- a source with no match left: 0
 	srcBtn:SetText((st.source and TYPE_LABEL[st.source] or L.SRC_ALL) .. (" (%d)"):format(n or 0))
 	hiddenBtn:SetText(st.hidden and L.HIDE_HIDDEN or L.SHOW_HIDDEN:format(variants + unavailable))
 	hiddenBtn:SetOn(st.hidden)
