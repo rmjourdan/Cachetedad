@@ -158,8 +158,7 @@ function Collect.Profile()
 	local me = ns.me
 	local main = ns.db and ns.db.main[ns.guildKey]
 	local g = ns.GuildDB()
-	local old = g and g.recs.p[me.key]
-	local prev = old and type(old.d) == "table" and old.d or {}
+	local prev = ns.Sync.OwnData(g, "p") or {}
 	local trees = Collect.Talents()
 	local gear, partial = Collect.Gear()
 	local _, _, race = ns.Call(_G.UnitRace, "player")
@@ -319,8 +318,7 @@ local function validTime(ka) return type(ka) == "number" and ka > 0 and ka <= ns
 function Collect.PublishInventory(withBank)
 	if not ns.ready then return end
 	local g = ns.GuildDB()
-	local old = g and g.recs.i[ns.me.key]
-	local d = old and type(old.d) == "table" and old.d or {}
+	local d = ns.Sync.OwnData(g, "i") or {}
 	local k, ka = d.k, d.ka
 	if not validBank(k) then k, ka = nil, nil end
 	if not validTime(ka) then ka = nil end
@@ -598,7 +596,8 @@ end
 function Collect.PublishRecipes(name, x, c, cn, keep)
 	if not (ns.ready and validName(name)) then return end
 	local g = ns.GuildDB()
-	local old = g and g.recs.r[ns.me.key]
+	local own = ns.Sync.OwnData(g, "r")
+	local old = own and { d = own }
 	local known = {}
 	for _, p in ipairs(Collect.Professions()) do known[p.n] = true end
 	if keep then

@@ -152,10 +152,28 @@ function Sync.Hello()
 	return Sync.Broadcast("hello", { t = "h", v = ns.VERSION, p = ns.PROTO, d = Sync.Digest(g.recs) })
 end
 
+-- While the guild's name cannot be read (a loading screen), our own reads are not stored or sent:
+-- the guild may have changed. The latest read of each collection is staged here, in memory, for
+-- the membership we were last verified in: when that same guild is read again it is published
+-- once; a change of guild discards it and the reads start afresh.
+local staged = {}
+
+-- Our own current data for coll: what a read staged during such a moment, else the stored record's.
+-- Collect builds each read on it.
+function Sync.OwnData(g, coll)
+	local d = staged[coll]
+	if d == nil then
+		local rec = g and ns.me and g.recs[coll][ns.me.key]
+		d = rec and rec.d
+	end
+	return type(d) == "table" and d or nil
+end
+
 -- Publishes our own data for coll when it changed. Called by Collect.
 function Sync.Publish(coll, data)
 	local g = ns.GuildDB()
-	if not (g and ns.me) or ns.guildUnverified then return end
+	if not (g and ns.me) then return end
+	if ns.guildUnverified then staged[coll] = data; return end
 	local rec = Sync.SetOwn(g, coll, ns.me.key, data, ns.Now())
 	if not rec then return end
 	ns.Fire("HMD_RECORD", coll, ns.me.key)
@@ -274,6 +292,17 @@ end)
 ns.On("HMD_GUILD", function()
 	pending = {}
 	assembler = ns.Wire.NewAssembler()
+	staged = {}
+end)
+
+-- The same guild read again (a change fired HMD_GUILD first and emptied the stage): publish
+-- what was read meanwhile, once.
+ns.On("HMD_GUILD_KNOWN", function()
+	local list = staged
+	staged = {}
+	for _, coll in ipairs(Sync.COLLS) do
+		if list[coll] then Sync.Publish(coll, list[coll]) end
+	end
 end)
 
 -- First hello a few seconds after the guild and our own key are known (Roster sets ns.ready),
