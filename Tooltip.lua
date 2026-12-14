@@ -16,10 +16,13 @@ local function addLines(tooltip, itemID)
 	if lines.craft then tooltip:AddLine(lines.craft, 0.4, 0.8, 1, true) end
 end
 
+-- data is the client's: even reading its id stays inside the guard
+local function fromData(tooltip, data) addLines(tooltip, type(data) == "table" and ns.Clean(data.id) or nil) end
+
 if TooltipDataProcessor and TooltipDataProcessor.AddTooltipPostCall and Enum and Enum.TooltipDataType then
 	TooltipDataProcessor.AddTooltipPostCall(Enum.TooltipDataType.Item, function(tooltip, data)
 		if tooltip ~= GameTooltip and tooltip ~= _G.ItemRefTooltip then return end
-		ns.Call(addLines, tooltip, type(data) == "table" and ns.Clean(data.id) or nil)
+		ns.Call(fromData, tooltip, data)
 	end)
 elseif GameTooltip and GameTooltip.HookScript then
 	local function onItem(tooltip)
