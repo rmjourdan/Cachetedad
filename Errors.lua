@@ -124,12 +124,12 @@ end
 -- computer. The client's dump has one variable per line at column 0 ("b = nil", "a = <table> {")
 -- with a table's fields indented under it. The variables the message names (and the tables
 -- holding a field it names; for "(a nil value)" the ones that are nil there first) come first,
--- then the others in their order (a name seen already after them), then the big or noisy ones
--- as one short line each (the locale table, the namespace, frames, functions, temporaries).
--- A table keeps its first-level fields only, the named ones
--- first, whole entries only; its last line says how many were left out, and that line and the
--- closing brace count in its budget. A name the parse did not find where it lives (an indented,
--- packed or unclosed dump) is shown by the text after each of its first LOC_ALT mentions in the
+-- then the others in their order (the ones declared next to a named variable first, a name seen
+-- already after them), then the big or noisy ones as one short line each (the locale table,
+-- the namespace, frames, functions, temporaries). A table keeps its first-level fields only, the
+-- named ones first, whole entries only; its last line says how many were left out, and that
+-- line and the closing brace count in its budget. A name the parse did not find where it
+-- lives (an indented, packed or unclosed dump) is shown by the text after each of its first LOC_ALT mentions in the
 -- dump (the first may be another table's field of that name), marked "~ " and ahead of
 -- everything, inside the same byte budget; such a line does not count as found, so a later
 -- sample may replace it. Only the byte budget limits how many variables are kept.
@@ -162,8 +162,12 @@ function E.Locals(raw, msg)
 	for _, n in ipairs(names) do if n[2] then vnames[n[1]] = true else fnames[n[1]] = true end end
 	-- "(a nil value)": a named variable or field that is nil here goes ahead of the other hits
 	local wantNil, exact = msg:find("(a nil value)", 1, true) ~= nil, 0
+	-- the variables declared next to a named one (the other operand of a comparison or an
+	-- arithmetic, most of the time) go ahead of the other unnamed ones
+	local near, nearN = {}, 0
+	for i, e in ipairs(vars) do if vnames[e.name] then near[i - 1], near[i + 1] = true, true end end
 	local first, rest, again, noisy, seen = {}, {}, {}, {}, {}
-	for _, e in ipairs(vars) do
+	for i, e in ipairs(vars) do
 		local value = e.head:match("^.-=%s*(.*)$") or ""
 		local isTable = e.head:sub(-1) == "{"
 		local order, hit = {}, vnames[e.name]
@@ -190,7 +194,8 @@ function E.Locals(raw, msg)
 			end
 			local block = table.concat(lines, "\n")
 			if hit and wantNil and isNil then exact = exact + 1; table.insert(first, exact, block)
-			elseif hit then first[#first + 1] = block elseif seen[e.name] then again[#again + 1] = block else rest[#rest + 1] = block end
+			elseif hit then first[#first + 1] = block elseif seen[e.name] then again[#again + 1] = block
+			elseif near[i] then nearN = nearN + 1; table.insert(rest, nearN, block) else rest[#rest + 1] = block end
 			seen[e.name] = true
 		end
 	end
