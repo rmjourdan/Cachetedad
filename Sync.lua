@@ -1,9 +1,8 @@
 -- Sync: owner-authored records per character in three collections (p profile, i inventory,
 -- r recipes). Each record is { rev, at, d }: only its owner bumps rev; the highest rev wins, a tie
--- goes to the newer server time. A hello carries {coll = {charKey = rev}} and, since 0.5.2, the
--- times of those copies in a (same shape, optional: older versions neither send nor read it);
--- whoever holds a newer copy sends it after a short random wait, cancelled when someone else sends
--- it first.
+-- goes to the newer server time. A hello carries {coll = {charKey = rev}}; whoever holds a newer
+-- copy sends it after a short random wait, cancelled when someone else sends it first. A record
+-- dated more than SKEW seconds after our server time is not taken: no real copy can be.
 local _, ns = ...
 local L = ns.L
 local Sync = {}
@@ -12,6 +11,8 @@ ns.Sync = Sync
 local COLLS = { p = true, i = true, r = true }
 Sync.COLLS = { "p", "i", "r" }
 local HELLO_EVERY = 900      -- seconds between periodic hellos
+Sync.SKEW = 300              -- seconds a peer's record time may run ahead of ours (as a bank read)
+local EPOCH = 1e9            -- a server time is past this (2001); a smaller "now" is a broken clock
 
 ---------------------------------------------------------------------------
 -- Pure rules (tested headless)
@@ -21,47 +22,48 @@ function Sync.Valid(rec)
 		and ns.Finite(rec.at) and type(rec.d) == "table" and true or false
 end
 
--- Is record a newer than b?
-function Sync.Newer(a, b)
-	if not b then return true end
+-- Is record a newer than b? A saved copy that is not a valid record (a damaged save) is older
+-- than any valid one. limit (optional): a time past it is no real time (a future-dated copy) and
+-- loses a tie to any real one, so a copy saved with such a time does not pin its revision.
+function Sync.Newer(a, b, limit)
+	if not (b and Sync.Valid(b)) then return true end
+	if not Sync.Valid(a) then return false end
 	if a.rev ~= b.rev then return a.rev > b.rev end
-	return a.at > (b.at or 0)
+	local function t(x) return (limit and x.at > limit) and -math.huge or x.at end
+	return t(a) > t(b)
 end
 
 -- Stores a peer's record when newer. Returns "stored", "stale", "own" (our key) or "invalid".
-function Sync.Accept(recs, coll, key, rec, myKey)
+function Sync.Accept(recs, coll, key, rec, myKey, limit)
 	if not COLLS[coll] or type(key) ~= "string" or key == "" or not Sync.Valid(rec) then return "invalid" end
 	if key == myKey then return "own" end
-	if Sync.Newer(rec, recs[coll][key]) then
+	if Sync.Newer(rec, recs[coll][key], limit) then
 		recs[coll][key] = { rev = rec.rev, at = rec.at, d = rec.d }
 		return "stored"
 	end
 	return "stale"
 end
 
--- field: "rev" (the digest every version reads) or "at" (0.5.2's times, to break a tie).
-function Sync.Digest(recs, field)
+-- key -> revision per collection; a damaged saved record is left out (nothing a peer can compare).
+function Sync.Digest(recs)
 	local out = {}
 	for _, coll in ipairs(Sync.COLLS) do
 		local d = {}
-		for key, rec in pairs(recs[coll]) do d[key] = rec[field or "rev"] end
+		for key, rec in pairs(recs[coll]) do if Sync.Valid(rec) then d[key] = rec.rev end end
 		out[coll] = d
 	end
 	return out
 end
 
--- Records we hold newer than a peer's digest: { { coll, key }, ... }. times: the peer's times
--- (0.5.2+), so an equal revision with an older time is offered too; without them (older versions)
--- the revision alone decides, as before.
-function Sync.ToSend(recs, digest, times)
+-- Records we hold newer than a peer's digest, by revision: { { coll, key }, ... }.
+function Sync.ToSend(recs, digest)
 	local out = {}
 	if type(digest) ~= "table" then return out end
 	for _, coll in ipairs(Sync.COLLS) do
 		local theirs = type(digest[coll]) == "table" and digest[coll] or {}
-		local at = type(times) == "table" and type(times[coll]) == "table" and times[coll] or {}
 		for key, rec in pairs(recs[coll]) do
-			local r, t = ns.Finite(theirs[key]), ns.Finite(at[key])
-			if not r or rec.rev > r or (rec.rev == r and t and rec.at > t) then out[#out + 1] = { coll, key } end
+			local r = ns.Finite(theirs[key])
+			if Sync.Valid(rec) and (not r or rec.rev > r) then out[#out + 1] = { coll, key } end
 		end
 	end
 	return out
@@ -107,15 +109,16 @@ function Sync.SetOwn(g, coll, key, data, now)
 end
 
 -- A peer holds our own record at a higher rev (wiped SavedVariables, other PC): jump past it.
--- Returns our record to republish, or nil.
+-- Returns our record to republish, or nil. At an equal revision ours stays as it is, whatever the
+-- times: bumping it would relabel our copy as the newest, over a later scan made elsewhere.
 function Sync.AdoptOwn(g, coll, key, rec, now)
 	local mine = g.recs[coll][key]
-	if mine and not Sync.Newer(rec, mine) then return nil end
-	if mine then
+	if mine and Sync.Valid(mine) then
+		if rec.rev <= mine.rev then return nil end
 		mine.rev, mine.at = rec.rev + 1, now
 		return mine
 	end
-	-- Nothing local yet: keep their copy; the next collect bumps past it.
+	-- Nothing usable local yet: keep their copy; the next collect bumps past it.
 	g.recs[coll][key] = { rev = rec.rev, at = rec.at, d = rec.d }
 	g.sigs[coll .. ":" .. key] = nil
 	return nil
@@ -155,7 +158,7 @@ end
 function Sync.Hello()
 	local g = ns.GuildDB()
 	if not (g and ns.me and ns.ready) then return false end
-	return Sync.Broadcast("hello", { t = "h", v = ns.VERSION, p = ns.PROTO, d = Sync.Digest(g.recs), a = Sync.Digest(g.recs, "at") })
+	return Sync.Broadcast("hello", { t = "h", v = ns.VERSION, p = ns.PROTO, d = Sync.Digest(g.recs) })
 end
 
 -- While the guild's name cannot be read (a loading screen), our own reads are not stored or sent:
@@ -200,12 +203,11 @@ local function schedule(g, coll, key)
 	end)
 end
 
--- The owner listed its own record at the rev we hold (and at its time, when it gave one): our copy
--- is current as of now. Local only (g.conf[key][coll] = time), shown as the data age; a record's
--- `at` moves only when it changes.
-local function confirm(g, coll, key, rev, at)
+-- The owner listed its own record at the rev we hold: our copy is current as of now. Local only
+-- (g.conf[key][coll] = time), shown as the data age; a record's `at` moves only when it changes.
+local function confirm(g, coll, key, rev)
 	local mine = g.recs[coll] and g.recs[coll][key]
-	if not (mine and rev == mine.rev) or (at ~= nil and at ~= mine.at) then return end
+	if not (mine and rev == mine.rev) then return end
 	ns.TableIn(ns.TableIn(g, "conf"), key)[coll] = ns.Now()   -- a saved branch of another type starts over
 end
 
@@ -216,43 +218,47 @@ function Sync.AsOf(g, coll, key)
 	if not rec then return nil end
 	if ns.me and key == ns.me.key then return ns.Now() end
 	local c = type(g.conf) == "table" and type(g.conf[key]) == "table" and g.conf[key][coll]
-	return math.max(rec.at, type(c) == "number" and c or 0)
+	return math.max(ns.Finite(rec.at) or 0, ns.Finite(c) or 0)
 end
 
 local function onHello(g, sender, msg)
 	ns.Fire("HMD_HELLO", sender, msg)
-	local times = type(msg.a) == "table" and msg.a or nil
 	for _, coll in ipairs(Sync.COLLS) do
 		local theirs = type(msg.d) == "table" and type(msg.d[coll]) == "table" and msg.d[coll] or {}
-		local at = times and (type(times[coll]) == "table" and times[coll][sender] or false)
-		confirm(g, coll, sender, theirs[sender], at)
+		confirm(g, coll, sender, theirs[sender])
 	end
-	for _, it in ipairs(Sync.ToSend(g.recs, msg.d, times)) do schedule(g, it[1], it[2]) end
+	for _, it in ipairs(Sync.ToSend(g.recs, msg.d)) do schedule(g, it[1], it[2]) end
 end
 
 local function onRecord(g, sender, msg)
 	local coll, key = msg.c, msg.k
+	-- a copy dated past our clock plus SKEW is not real: not stored, adopted, relayed, nor taken as a
+	-- confirmation or as the copy that makes our relay unneeded (unless our own clock is broken)
+	local now = ns.Finite(ns.Now())
+	local limit = now and now >= EPOCH and now + Sync.SKEW or nil
+	if limit and ns.Finite(msg.at) and msg.at > limit then
+		ns.Count("rejected.future")
+		return
+	end
 	-- the inventory and recipes of a member gone over 30 days are not taken back (Roster.lua)
 	if (coll == "i" or coll == "r") and type(key) == "string" and ns.Roster.Departed(g, key) then
 		ns.Count("rejected.departed")
 		return
 	end
 	local rec = { rev = msg.rev, at = msg.at, d = msg.d }
-	local st = Sync.Accept(g.recs, coll, key, rec, ns.me and ns.me.key)
+	local st = Sync.Accept(g.recs, coll, key, rec, ns.me and ns.me.key, limit)
 	ns.Count("rec." .. st)
 	if st == "invalid" then return end
-	-- Someone already sent this copy (or a newer one): our relay is not needed. An equal revision
-	-- from an earlier time is older (Sync.Newer) and leaves it.
+	-- Someone already sent this copy (or a newer one): our relay is not needed.
 	local pk = coll .. ":" .. key
-	local mine = g.recs[coll][key]
-	local current = not (mine and Sync.Newer(mine, rec))
-	if pending[pk] and msg.rev >= pending[pk] and current then
+	if pending[pk] and msg.rev >= pending[pk] then
 		pending[pk] = nil
 		ns.Count("relaySuppressed")
 	end
-	if st ~= "own" and mine and current then ns.Net.Drop("r:" .. pk) end
+	local mine = g.recs[coll][key]
+	if st ~= "own" and mine and Sync.Valid(mine) and msg.rev >= mine.rev then ns.Net.Drop("r:" .. pk) end
 	if st == "own" then
-		local had = g.recs[coll][key] ~= nil
+		local had = Sync.Valid(g.recs[coll][key])
 		local adopted = Sync.AdoptOwn(g, coll, key, rec, ns.Now())
 		-- the first copy of a collection we had nothing of (a wiped SavedVariables): kept at their
 		-- revision, sent to no one, and indexed and shown now, not at the next changed scan
@@ -283,7 +289,7 @@ local function onRecord(g, sender, msg)
 		g.sigs[coll .. ":" .. key] = nil
 		ns.Fire("HMD_RECORD", coll, key)
 	end
-	if sender == key and st ~= "invalid" then confirm(g, coll, key, msg.rev, msg.at) end
+	if sender == key and st ~= "invalid" then confirm(g, coll, key, msg.rev) end
 end
 
 ns.On("HMD_PART", function(sender, raw, text)
