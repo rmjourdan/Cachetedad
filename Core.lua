@@ -97,6 +97,14 @@ function ns.NameKey(raw)
 	return s:lower(), s
 end
 
+-- Text folded for comparing what is typed with what is shown: lowercase, the accented capitals
+-- of Latin-1 too (UTF-8 C3 80-9E but the multiplication sign), which the client's string.lower
+-- leaves alone. Only for comparing: saved keys are never rewritten with it.
+-- ponytail: Latin-1 letters only (every Spanish and English one); other scripts compare as typed.
+function ns.Fold(s)
+	return (s:lower():gsub("\195([\128-\150\152-\158])", function(c) return "\195" .. string.char(c:byte() + 32) end))
+end
+
 -- "Thrall Doomhammer" -> "Thrall", "Doomhammer"
 function ns.SplitName(display)
 	if type(display) ~= "string" then return "?", "" end

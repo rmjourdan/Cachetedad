@@ -572,7 +572,7 @@ function Missing.Search(list, text, nameOf)
 		local keep
 		if q.item then keep = e.i == q.item or e.recipeItem == q.item
 		elseif q.spell then keep = e.s == q.spell
-		else keep = (nameOf(e) or ""):lower():find(q.text, 1, true) ~= nil end
+		else keep = ns.Fold(nameOf(e) or ""):find(q.text, 1, true) ~= nil end
 		if keep then out[#out + 1] = e end
 	end
 	return out

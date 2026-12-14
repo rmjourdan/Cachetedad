@@ -86,11 +86,11 @@ end
 -- f: { text, class, spec, prof, mode = "all" | "online" | "mains", has = { [key] = true } }
 function Roster.Filter(rows, f)
 	local out = {}
-	local text = f.text and f.text ~= "" and f.text:lower() or nil
+	local text = f.text and f.text ~= "" and ns.Fold(f.text) or nil
 	for _, row in ipairs(rows) do
 		local keep = true
 		if f.has then keep = f.has[row.key] and true or false
-		elseif text then keep = row.key:find(text, 1, true) ~= nil end
+		elseif text then keep = ns.Fold(row.key):find(text, 1, true) ~= nil end
 		if keep and f.class then keep = row.class == f.class end
 		if keep and f.spec then keep = row.spec == f.spec end
 		if keep and f.prof then

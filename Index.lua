@@ -238,7 +238,7 @@ function Index.ParseQuery(text)
 	if item then return { item = tonumber(item) } end
 	local spell = text:match("|Henchant:(%d+)") or text:match("|Hspell:(%d+)")
 	if spell then return { spell = tonumber(spell) } end
-	local t = text:gsub("^%s+", ""):gsub("%s+$", ""):lower()
+	local t = ns.Fold((text:gsub("^%s+", ""):gsub("%s+$", "")))
 	if #t < 2 then return nil end
 	return { text = t }
 end
@@ -277,7 +277,7 @@ function Index.Search(q, names, online, accept)
 	elseif q.spell then addSpell(q.spell)
 	elseif q.text then
 		local seen = {}
-		local function match(name) return type(name) == "string" and name:lower():find(q.text, 1, true) ~= nil end
+		local function match(name) return type(name) == "string" and ns.Fold(name):find(q.text, 1, true) ~= nil end
 		for id in pairs(has) do
 			local name = names.item(id)
 			if name == nil then missing = missing + 1 elseif match(name) then seen[id] = true; addItem(id) end
