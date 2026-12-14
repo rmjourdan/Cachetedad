@@ -254,7 +254,6 @@ local function toFront(list, i)
 end
 
 local sentKeys, sentCount, outbox, sending, lastSend, inFlight = {}, 0, {}, false, nil, nil
-local WAIT = "?"        -- item.g of a summary recorded in a guild whose name was never read
 local POLL = 5          -- seconds between looks at a summary still waiting in the send queue
 
 local function now() return (GetTime and GetTime()) or 0 end
@@ -263,10 +262,10 @@ local function now() return (GetTime and GetTime()) or 0 end
 -- queued, each next one GAP after the one before really left. Combat can hold the send queue, so
 -- the gap counts from the send, not from the hand-off. A summary belongs to the guild it was
 -- recorded in (item.g: its key, false for none) and never goes to another one; one recorded
--- before the guild was first read (g nil) waits for that read and belongs to it. One recorded in
--- a guild whose name could not be read yet (g WAIT) belongs to the guild the first read names
--- only if no guild update came in between; after one the membership may have changed, the
--- summary cannot be tied to any guild and stays in the local list only (g false).
+-- before the guild was first read (g nil, before login) waits for that read and belongs to it.
+-- One recorded in a guild whose name was never read cannot be tied to the guild a later read
+-- names (the membership may have changed meanwhile, in any order of events): it stays in the
+-- local list only (g false).
 local function pump()
 	if sending or not outbox[1] then return end
 	sending = true
@@ -282,7 +281,7 @@ local function pump()
 		end
 		local item
 		for i, it in ipairs(outbox) do
-			if it.g ~= nil and it.g ~= WAIT then item = table.remove(outbox, i); break end
+			if it.g ~= nil then item = table.remove(outbox, i); break end
 		end
 		if not item then return end   -- only unbound ones: the guild read calls pump again
 		-- no guild, no summary (and no send queue left ticking)
@@ -295,12 +294,12 @@ local function pump()
 end
 
 -- The guild a summary recorded now belongs to: the one we are in (also while its name cannot be
--- read again: if it changed, HMD_GUILD drops the summary), false when a read said none, WAIT in
--- a guild whose name was never read, nil before any read (before login).
+-- read again: if it changed, HMD_GUILD drops the summary), false when a read said none or in a
+-- guild whose name was never read (no guild can be proven), nil before any read (before login).
 local function binding()
 	if ns.guildKey then return ns.guildKey end
 	if ns.guildKnown and not ns.guildUnverified then return false end
-	if ns.guildUnverified then return WAIT end
+	if ns.guildUnverified then return false end
 	return nil
 end
 
@@ -314,21 +313,16 @@ local function queueSummary(e)
 end
 
 -- A guild change ends the membership the waiting summaries belong to; the first read binds the
--- ones recorded before it, once. A guild update while the name was never read may be a change of
--- membership: what was recorded in the unnamed one stays local.
+-- ones recorded before it, once.
 ns.On("HMD_GUILD", function()
 	local keep = {}
-	for _, it in ipairs(outbox) do if it.g == nil or it.g == WAIT then keep[#keep + 1] = it end end
+	for _, it in ipairs(outbox) do if it.g == nil then keep[#keep + 1] = it end end
 	outbox = keep
-end)
-ns.On("HMD_GUILD_MAYBE", function()
-	for _, it in ipairs(outbox) do if it.g == WAIT then it.g = false end end
-	pump()
 end)
 ns.On("HMD_GUILD_KNOWN", function()
 	local g = binding()
-	if g == nil or g == WAIT then return end
-	for _, it in ipairs(outbox) do if it.g == nil or it.g == WAIT then it.g = g end end
+	if g == nil then return end
+	for _, it in ipairs(outbox) do if it.g == nil then it.g = g end end
 	pump()
 end)
 

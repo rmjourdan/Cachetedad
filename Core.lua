@@ -464,13 +464,8 @@ function ns.TryReady()
 	ns.ready = true
 	ns.Fire("HMD_READY")
 end
--- A guild update while the name is unread may mean another membership: HMD_GUILD_MAYBE lets what
--- was recorded in the unnamed one let go of it before the read below names a guild.
 for _, ev in ipairs({ "PLAYER_GUILD_UPDATE", "GUILD_ROSTER_UPDATE", "PLAYER_ENTERING_WORLD" }) do
-	ns.On(ev, function()
-		if ev == "PLAYER_GUILD_UPDATE" and ns.guildUnverified then ns.Fire("HMD_GUILD_MAYBE") end
-		ns.RefreshGuild(); ns.TryReady()
-	end)
+	ns.On(ev, function() ns.RefreshGuild(); ns.TryReady() end)
 end
 
 -- Addon compartment (toc AddonCompartmentFunc) and anything else that toggles the window.
