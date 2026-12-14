@@ -78,13 +78,13 @@ function Character.Professions(d)
 	return out
 end
 
--- A profession's place in the guild by skill: 1 + members with more. Matched by skill line id
--- when both records carry it, else by name.
+-- A profession's place in the guild by skill: 1 + current members with more. Matched by skill
+-- line id when both records carry it, else by name.
 function Character.ProfRank(recs, key, prof)
 	if not prof.r then return nil end
 	local better = 0
 	for other, rec in pairs(recs.p) do
-		if other ~= key and type(rec.d) == "table" then
+		if other ~= key and type(rec.d) == "table" and ns.Roster.IsMember(other) then
 			for _, p in ipairs(Character.Professions(rec.d)) do
 				local same = (prof.id and p.id) and prof.id == p.id or (not (prof.id and p.id) and p.n == prof.n)
 				if same and (p.r or 0) > prof.r then better = better + 1 end

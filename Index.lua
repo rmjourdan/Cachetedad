@@ -94,6 +94,7 @@ end
 -- Replaces a character's entries for coll ("i" or "r") with those of rec (nil removes them).
 function Index.Update(coll, key, rec)
 	if coll ~= "i" and coll ~= "r" then return end
+	if not ns.Roster.IsMember(key) then rec = nil end   -- a member who left is not shown (Roster.lua)
 	remove(key, coll)
 	tipCache = {}
 	if coll == "i" then dirty.items = true end
@@ -336,3 +337,8 @@ ns.On("HMD_RECORD", function(coll, key)
 end)
 -- who is online (the tooltip's order) and who is listed come from the roster
 ns.On("HMD_ROSTER", function() tipCache = {} end)
+-- a settled roster changed who is a member: the index holds current members only
+ns.On("HMD_MEMBERS", function()
+	local g = ns.GuildDB()
+	if g then Index.Rebuild(g.recs) end
+end)

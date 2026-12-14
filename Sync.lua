@@ -232,6 +232,11 @@ end
 
 local function onRecord(g, sender, msg)
 	local coll, key = msg.c, msg.k
+	-- the inventory and recipes of a member gone over 30 days are not taken back (Roster.lua)
+	if (coll == "i" or coll == "r") and type(key) == "string" and ns.Roster.Departed(g, key) then
+		ns.Count("rejected.departed")
+		return
+	end
 	local rec = { rev = msg.rev, at = msg.at, d = msg.d }
 	local st = Sync.Accept(g.recs, coll, key, rec, ns.me and ns.me.key)
 	ns.Count("rec." .. st)
