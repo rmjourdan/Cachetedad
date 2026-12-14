@@ -255,7 +255,7 @@ local function scanContainers(bags)
 			else
 				local ok, icon, n, _, _, _, _, link, _, _, itemID = pcall(_G.GetContainerItemInfo, bag, slot)
 				if not ok then failed = true end
-				occupied = ok and (icon ~= nil or n ~= nil or link ~= nil or itemID ~= nil)
+				occupied = ok and (type(icon) ~= "nil" or type(n) ~= "nil" or type(link) ~= "nil" or type(itemID) ~= "nil")
 				link = ns.Clean(link)
 				id = ns.Clean(itemID) or (type(link) == "string" and tonumber(link:match("item:(%d+)"))) or nil
 				count = ns.Clean(n)
@@ -657,15 +657,18 @@ local function professionNames()
 	end
 	return next(out) and out or nil
 end
-function Collect.PruneRecipes()
+-- confirmed: a second list read a few seconds later still lacks it (one read alone never prunes).
+function Collect.PruneRecipes(confirmed)
 	local have = ns.ready and professionNames()
 	local own = have and ns.Sync.OwnData(ns.GuildDB(), "r")
 	if not (own and type(own.pr) == "table") then return end
 	local pr = {}
 	for _, e in ipairs(own.pr) do if type(e) == "table" and have[e.n] then pr[#pr + 1] = e end end
-	if #pr < #own.pr then ns.Sync.Publish("r", { v = RECORD_VERSION, pr = pr }) end
+	if #pr == #own.pr then return end
+	if not confirmed then ns.After(5, function() Collect.PruneRecipes(true) end); return end
+	ns.Sync.Publish("r", { v = RECORD_VERSION, pr = pr })
 end
-ns.On("SKILL_LINES_CHANGED", function() if ns.ready then ns.Idle("recipeProfessions", 5, Collect.PruneRecipes) end end)
+ns.On("SKILL_LINES_CHANGED", function() if ns.ready then ns.Idle("recipeProfessions", 2, Collect.PruneRecipes) end end)
 
 -- Read soon after the window opens or changes (it may be closed again within seconds).
 local function scanSoon(key, read)
