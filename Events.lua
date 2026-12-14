@@ -40,16 +40,10 @@ end
 
 local function id(e) return e.k .. ":" .. e.v .. ":" .. tostring(e.x) end
 
--- Union of entry lists, earliest time per entry; capped at MAX_ENTRIES with milestones kept first,
--- then the newest others. Milestones past the cap on their own: our own (level, profession) first,
--- then the watched ones, each earliest first (a guild first is an earliest time), the entry id
--- breaking ties, so any order of the same entries gives the same list. Returns the flat list.
-local function retained(a, b)
-	local sa, sb = a.k == SEEN, b.k == SEEN
-	if sa ~= sb then return sb end
-	if a.at ~= b.at then return a.at < b.at end
-	return id(a) < id(b)
-end
+-- Union of entry lists, earliest time per entry; capped with milestones kept first (all of them:
+-- a guild first is a milestone's earliest time, so none is dropped), then the newest others. The
+-- entry id breaks equal times, so any order of the same entries gives the same list. Returns the
+-- flat list.
 function Events.Union(...)
 	local best, order = {}, {}
 	for _, list in ipairs({ ... }) do
@@ -64,10 +58,6 @@ function Events.Union(...)
 	for _, key in ipairs(order) do
 		local e = best[key]
 		if milestone(e.k, e.v) then keep[#keep + 1] = e else rest[#rest + 1] = e end
-	end
-	if #keep > MAX_ENTRIES then
-		table.sort(keep, retained)
-		for i = #keep, MAX_ENTRIES + 1, -1 do keep[i] = nil end
 	end
 	table.sort(rest, function(a, b) if a.at ~= b.at then return a.at > b.at end return id(a) < id(b) end)
 	for _, e in ipairs(rest) do if #keep < MAX_ENTRIES then keep[#keep + 1] = e end end
