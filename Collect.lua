@@ -237,7 +237,8 @@ local function flatten(counts)
 end
 
 -- Item counts of the given containers, and whether a read failed (a slot count that is not a
--- number, or a call that raised): a failed read is not an empty container.
+-- number, a call that raised, or an occupied slot whose item or count could not be read): a
+-- failed read is not an empty container. An empty slot answers nothing at all.
 local function scanContainers(bags)
 	local C = C_Container
 	local numSlots = C and C.GetContainerNumSlots or _G.GetContainerNumSlots
@@ -246,15 +247,20 @@ local function scanContainers(bags)
 		local slots = ns.Clean(ns.Call(numSlots, bag))
 		if type(slots) ~= "number" then failed = true end
 		for slot = 1, type(slots) == "number" and slots or 0 do
-			local id, count
+			local id, count, occupied
 			if C and C.GetContainerItemInfo then
 				local ok, info = pcall(C.GetContainerItemInfo, bag, slot)
 				if not ok then failed = true end
-				if type(info) == "table" then id, count = ns.Clean(info.itemID), ns.Clean(info.stackCount) end
+				if type(info) == "table" then occupied, id, count = true, ns.Clean(info.itemID), ns.Clean(info.stackCount) end
 			else
-				local _, n, _, _, _, _, _, _, _, itemID = ns.Call(_G.GetContainerItemInfo, bag, slot)
-				id, count = ns.Clean(itemID), ns.Clean(n)
+				local ok, icon, n, _, _, _, _, link, _, _, itemID = pcall(_G.GetContainerItemInfo, bag, slot)
+				if not ok then failed = true end
+				occupied = ok and (icon ~= nil or n ~= nil or link ~= nil or itemID ~= nil)
+				link = ns.Clean(link)
+				id = ns.Clean(itemID) or (type(link) == "string" and tonumber(link:match("item:(%d+)"))) or nil
+				count = ns.Clean(n)
 			end
+			if occupied and not (type(id) == "number" and type(count) == "number") then failed = true end
 			if type(id) == "number" then counts[id] = (counts[id] or 0) + (type(count) == "number" and count or 1) end
 		end
 	end
@@ -300,12 +306,15 @@ local bankOpen = false
 
 -- A saved or received bank: k is a flat list of whole positive item id / count pairs with no
 -- holes (an empty list is an empty bank), ka a read time not after a few minutes from now. The
--- two are checked apart: good counts with a bad time are kept with no time (unknown age).
+-- two are checked apart: good counts with a bad time are kept with no time (unknown age). Every
+-- key is a whole position from 1 to #k and there are #k of them, so none is missing whatever
+-- border # picks in a table with holes.
 local function validBank(k)
 	if type(k) ~= "table" or #k % 2 ~= 0 then return false end
 	local n = 0
-	for _, v in pairs(k) do
+	for i, v in pairs(k) do
 		n = n + 1
+		if type(i) ~= "number" or i < 1 or i > #k or i ~= math.floor(i) then return false end
 		if type(v) ~= "number" or v <= 0 or v ~= math.floor(v) then return false end
 	end
 	return n == #k
