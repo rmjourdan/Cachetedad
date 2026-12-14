@@ -121,8 +121,8 @@ local function hasNamed(lo, msg)
 end
 
 -- The failing frame's locals, chosen and cut to what helps find the bug; they stay on this
--- computer. The client's dump has one variable per line at column 0 ("b = nil", "a = <table> {")
--- with a table's fields indented under it. The variables the message names (and the tables
+-- computer. The client's dump has one variable per line at column 0 ("b=nil", "a=<table>{", or
+-- spaced, see spaced below) with a table's fields indented under it. The variables the message names (and the tables
 -- holding a field it names; for "(a nil value)" the ones that are nil there first) come first,
 -- then the others in their order (the ones declared next to a named variable first, a name seen
 -- already after them), then the big or noisy ones as one short line each (the locale table,
@@ -135,12 +135,21 @@ end
 -- sample may replace it. Only the byte budget limits how many variables are kept.
 local LOC_ALT, LOC_LINE, LOC_TABLE, LOC_FIELDS = 3, 96, 240, 12
 local NOISY = { L = true, ns = true, _G = true }
-local function nameOf(text) return text:match("^(.-)%s*=%s") or text:match("^(.-)%s*=$") or text end
+-- A dump line read in either shape: the client's ("L=<table>{", " KEY=\"value\"", "b=nil") or the
+-- spaced one ("L = <table> {", " key = value"). Its name is the text before the first "=", and the
+-- line is written back spaced ("name = value", "<table> {"), so every rule and the copy read one shape.
+-- Seen in a real client dump: the table head and its fields; assumed: scalars and the closing "}".
+local function nameOf(text) return (text:match("^([^=]-)%s*=") or text) end
+local function spaced(text)
+	local name, value = text:match("^([^=]-)%s*=%s*(.*)$")
+	if not name or name == "" then return text end
+	return name .. " = " .. (value:gsub("^<table>%s*{$", "<table> {"))
+end
 
 function E.Locals(raw, msg)
 	local vars, depth, cur = {}, 0, nil
 	for line in (raw .. "\n"):gmatch("([^\n]*)\n") do
-		local text = line:match("^%s*(.-)%s*$")
+		local text = spaced(line:match("^%s*(.-)%s*$"))
 		if depth == 0 and line:match("^[^%s}]") then
 			cur = { head = text, name = nameOf(text), fields = {}, n = 0 }
 			vars[#vars + 1] = cur
@@ -208,7 +217,7 @@ function E.Locals(raw, msg)
 			for _ = 1, LOC_ALT do
 				local at = (" " .. raw):find("[^%w_]" .. n[1] .. "%s*=", from)
 				if not at then break end
-				local alt = "~ " .. cutLine(raw:sub(at):match("^[^\n]*"):match("^(.-)%s*$"), LOC_LINE)
+				local alt = "~ " .. cutLine(spaced(raw:sub(at):match("^[^\n]*"):match("^(.-)%s*$")), LOC_LINE)
 				if size + #alt + 1 <= budget then out[#out + 1], size = alt, size + #alt + 1 end
 				from = at + 1
 			end
