@@ -123,9 +123,10 @@ end
 -- The failing frame's locals, chosen and cut to what helps find the bug; they stay on this
 -- computer. The client's dump has one variable per line at column 0 ("b = nil", "a = <table> {")
 -- with a table's fields indented under it. The variables the message names (and the tables
--- holding a field it names) come first, then the others in their order (a name seen already after
--- them), then the big or noisy ones as one short line each (the locale table, the namespace,
--- frames, functions, temporaries). A table keeps its first-level fields only, the named ones
+-- holding a field it names; for "(a nil value)" the ones that are nil there first) come first,
+-- then the others in their order (a name seen already after them), then the big or noisy ones
+-- as one short line each (the locale table, the namespace, frames, functions, temporaries).
+-- A table keeps its first-level fields only, the named ones
 -- first, whole entries only; its last line says how many were left out, and that line and the
 -- closing brace count in its budget. A name the parse did not find where it lives (an indented,
 -- packed or unclosed dump) is shown by the text after each of its first LOC_ALT mentions in the
@@ -159,12 +160,15 @@ function E.Locals(raw, msg)
 	local names = namedIn(msg)
 	local vnames, fnames = {}, {}
 	for _, n in ipairs(names) do if n[2] then vnames[n[1]] = true else fnames[n[1]] = true end end
+	-- "(a nil value)": a named variable or field that is nil here goes ahead of the other hits
+	local wantNil, exact = msg:find("(a nil value)", 1, true) ~= nil, 0
 	local first, rest, again, noisy, seen = {}, {}, {}, {}, {}
 	for _, e in ipairs(vars) do
 		local value = e.head:match("^.-=%s*(.*)$") or ""
 		local isTable = e.head:sub(-1) == "{"
 		local order, hit = {}, vnames[e.name]
-		for _, f in ipairs(e.fields) do if fnames[nameOf(f)] then order[#order + 1] = f; hit = true end end
+		local isNil = hit and value == "nil"
+		for _, f in ipairs(e.fields) do if fnames[nameOf(f)] then order[#order + 1] = f; hit = true; isNil = isNil or f:find("=%s*nil$") ~= nil end end
 		if NOISY[e.name] or (not hit and (e.name == "(*temporary)" or value:find("^<function>") or value:find("^<userdata>")
 			or e.n > LOC_FIELDS or (e.fields[1] and e.fields[1]:find("^0 = <userdata>")))) then
 			noisy[#noisy + 1] = isTable and cutLine(("%s = <table> {%d fields}"):format(e.name, e.n), LOC_LINE) or cutLine(e.head, LOC_LINE)
@@ -185,7 +189,8 @@ function E.Locals(raw, msg)
 				lines[#lines + 1] = "}"
 			end
 			local block = table.concat(lines, "\n")
-			if hit then first[#first + 1] = block elseif seen[e.name] then again[#again + 1] = block else rest[#rest + 1] = block end
+			if hit and wantNil and isNil then exact = exact + 1; table.insert(first, exact, block)
+			elseif hit then first[#first + 1] = block elseif seen[e.name] then again[#again + 1] = block else rest[#rest + 1] = block end
 			seen[e.name] = true
 		end
 	end
