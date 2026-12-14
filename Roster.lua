@@ -66,8 +66,8 @@ local function profs(d)
 	return out
 end
 
--- One row per member; records of characters no longer in the guild are left out once the native
--- roster is known. With no roster read yet, the characters with a profile, those keep(key) allows.
+-- One row per member: each one read, then each other character with records keep(key) allows
+-- (Roster.IsMember for the tab). Without keep, the characters with records when nothing was read.
 function Roster.BuildRows(members, recs, vers, keep)
 	local rows, byKey = {}, {}
 	local function add(key)
@@ -86,16 +86,22 @@ function Roster.BuildRows(members, recs, vers, keep)
 		return row
 	end
 	for _, m in ipairs(members) do
-		local row = add(m.key)
-		row.display = m.display or row.display
-		row.whisper = m.whisper
-		row.rank, row.rankIndex, row.className, row.zone, row.note = m.rank, m.rankIndex, m.className, m.zone, m.note
-		row.class = m.class or row.class
-		row.level = num(m.level) or row.level
-		row.online, row.seen = m.online, num(m.seen)
+		if not keep or keep(m.key) then
+			local row = add(m.key)
+			row.display = m.display or row.display
+			row.whisper = m.whisper
+			row.rank, row.rankIndex, row.className, row.zone, row.note = m.rank, m.rankIndex, m.className, m.zone, m.note
+			row.class = m.class or row.class
+			row.level = num(m.level) or row.level
+			row.online, row.seen = m.online, num(m.seen)
+		end
 	end
-	if #members == 0 then
-		for key in pairs(recs.p) do if not byKey[key] and (not keep or keep(key)) then add(key) end end
+	-- the members a read left out (an empty or partial read, a sign since), from their records: the
+	-- tab lists who every other view shows. Without keep, only when nothing was read.
+	if keep or #members == 0 then
+		for _, coll in ipairs({ "p", "i", "r" }) do
+			for key in pairs(recs[coll]) do if not byKey[key] and (not keep or keep(key)) then add(key) end end
+		end
 	end
 	for _, row in ipairs(rows) do
 		row.first, row.surname = ns.SplitName(row.display or row.key)
