@@ -12,15 +12,24 @@ function Roster.SecondsAgo(y, m, d, h)
 	return ((((y or 0) * 365 + (m or 0) * 30 + (d or 0)) * 24) + (h or 0)) * 3600
 end
 
--- The members the client lists, and whether the read is whole: at least one member counted and
--- every counted row readable (an unreadable name makes it partial).
-function Roster.ReadNative()
-	local out = {}
+-- The members the client lists this moment, and what the read is worth (Departed members, below):
+-- info.whole: at least one member counted and every counted row readable;
+-- info.strict: whole, the names distinct, the count the same after the rows, no row past it;
+-- info.offline: the client gives offline members (GetGuildRosterShowOffline() is true, or the read
+--   lists someone offline). We never change that setting;
+-- info.guild: the guild is the verified one we hold, before and after the rows.
+function Roster.Read()
+	local gk = ns.ReadGuildKey()
+	local out, keys = {}, {}
 	local n = ns.Finite(ns.Call(_G.GetNumGuildMembers)) or 0
+	local distinct, offline = true, ns.Call(_G.GetGuildRosterShowOffline) == true
 	for i = 1, n do
 		local raw, rank, rankIndex, level, className, zone, note, _, online, _, classFile = ns.Call(_G.GetGuildRosterInfo, i)
 		local key, display = ns.NameKey(raw)
 		if key then
+			if keys[key] then distinct = false end
+			keys[key] = true
+			if not ns.IsSecret(online) and not online then offline = true end
 			out[#out + 1] = {
 				key = key, display = display, whisper = raw, rank = ns.Clean(rank), rankIndex = ns.Clean(rankIndex),
 				level = ns.Clean(level), className = ns.Clean(className), class = ns.Clean(classFile),
@@ -29,7 +38,17 @@ function Roster.ReadNative()
 			}
 		end
 	end
-	return out, n > 0 and #out == n
+	local whole = n > 0 and #out == n
+	local beyond = ns.NameKey((ns.Call(_G.GetGuildRosterInfo, n + 1))) ~= nil
+	local after = ns.Finite(ns.Call(_G.GetNumGuildMembers)) or 0
+	local guild = gk and gk == ns.guildKey and not ns.guildUnverified and ns.ReadGuildKey() == gk or false
+	return out, { whole = whole, strict = whole and distinct and after == n and not beyond, offline = offline, guild = guild }
+end
+
+-- The members the client lists and whether the read is whole (Roster.Read).
+function Roster.ReadNative()
+	local out, info = Roster.Read()
+	return out, info.whole
 end
 
 -- Peer data is untrusted: keep only values of the expected type (sorting mixes them otherwise),
@@ -48,8 +67,8 @@ local function profs(d)
 end
 
 -- One row per member; records of characters no longer in the guild are left out once the native
--- roster is known.
-function Roster.BuildRows(members, recs, vers)
+-- roster is known. With no roster read yet, the characters with a profile, those keep(key) allows.
+function Roster.BuildRows(members, recs, vers, keep)
 	local rows, byKey = {}, {}
 	local function add(key)
 		local p = recs.p[key]
@@ -76,7 +95,7 @@ function Roster.BuildRows(members, recs, vers)
 		row.online, row.seen = m.online, num(m.seen)
 	end
 	if #members == 0 then
-		for key in pairs(recs.p) do if not byKey[key] then add(key) end end
+		for key in pairs(recs.p) do if not byKey[key] and (not keep or keep(key)) then add(key) end end
 	end
 	for _, row in ipairs(rows) do
 		row.first, row.surname = ns.SplitName(row.display or row.key)
@@ -149,7 +168,7 @@ end
 function Roster.Rows()
 	local g = ns.GuildDB()
 	if not g then return {} end
-	return Roster.BuildRows(Roster.members, g.recs, g.vers)
+	return Roster.BuildRows(Roster.members, g.recs, g.vers, Roster.IsMember)
 end
 
 function Roster.IsOnline(key)
@@ -157,93 +176,221 @@ function Roster.IsOnline(key)
 end
 
 ---------------------------------------------------------------------------
--- Departed members. The owner's rule: stop showing them, delete their data after 30 days.
--- A roster read is settled when it can stand for the whole guild: the guild's name is verified,
--- we are ready, the read is whole (Roster.ReadNative) and our own row is in it. Only a settled read
--- decides who is current (Roster.current; until the first one, everyone is):
---  * live results (tooltips, search, browse, ranks, the guild help in Missing recipes) show
---    current members only; the index is built from them;
---  * a character with records in this guild that a settled read lacks is marked in g.gone with the
---    server time first seen absent (saved); any read of this guild that lists it clears the mark;
---  * the inventory and recipes of a character marked GONE_AFTER ago or more are deleted with their
---    signatures, confirmations and version, at a settled read that comes at least SAME_ABSENCE
---    seconds after an earlier settled read of this session that also lacked it: never at login,
---    never on one read. The profile stays: the firsts and the news are made of it;
---  * while such a mark stands, peers' copies of that inventory and those recipes are refused.
--- A mark that is not a plausible server time (wrong type, zero, in the future) starts the clock again.
+-- Departed members. The owner's rule: stop showing them, delete their data after 30 days. Hiding
+-- and deleting take different evidence (0.5.2 C14 as corrected).
+--  * A read of the verified guild (info.guild) shows who is present: every character it lists, a
+--    message from a character and our own login on it are positive signs. A sign clears that
+--    character's mark and its deletion, and shows it again.
+--  * A trusted read marks and hides: info.guild, info.strict and info.offline, we are ready and
+--    our own row is in it. A row with a first name only counts as listing every character of that
+--    first name. Roster.current is the last trusted read's set plus the signs since;
+--    before the first one of a session, a character marked in the saved data is hidden.
+--  * Marks (saved): g.gone[key] = server time a trusted read first lacked a character with records
+--    here; g.absent[key] = { d = { day, ... }, x = true once deleted }: the distinct days (server
+--    time / 86400, up to 3) on which a trusted read lacked it within GONE_AFTER of its mark.
+--  * The inventory and recipes of a marked character are deleted (the profile stays: the firsts
+--    and the news are made of it) only at a trusted read when all of these hold: its mark is
+--    GONE_AFTER old; trusted reads lacked it on 3 different days inside those 30 days; an earlier
+--    trusted read of this session already found it due, we asked for a fresh roster SAME_ABSENCE
+--    seconds later, and this read follows that request; the server clock ran steady this session
+--    (never back, never ahead of GetTime by more than JUMP between two trusted reads).
+--  * At deletion their signatures, confirmations and version go too, nothing of them still queued
+--    or half sent goes out, and a queued hello is built again. Until a positive sign, peers'
+--    copies of that inventory and those recipes are refused.
+-- A mark that is not a plausible server time (wrong type, before EPOCH, in the future) starts the
+-- count again, and so does a positive sign.
 ---------------------------------------------------------------------------
 Roster.GONE_AFTER = 30 * 86400
-local SAME_ABSENCE = 60
+local DAY = 86400
+local DAYS = 3              -- different days of absence a deletion needs inside GONE_AFTER
+local SAME_ABSENCE = 60     -- seconds from a read that finds a deletion due to our request for a fresh one
+local JUMP = 3600           -- seconds the server clock may gain on GetTime between two trusted reads
 local EPOCH = 1e9           -- a server time is past this (2001); a smaller "now" is a broken clock
-local absentSince = {}      -- key -> GetTime() of this session's first settled read lacking it
 
 local function clock() return (_G.GetTime and ns.Finite(_G.GetTime())) or 0 end
 
--- Whether key's records belong to a current member (always true before the first settled read).
+-- This session's state for the guild we are in (a guild change starts a new one).
+local session
+local function newSession() session = { due = {} } end
+newSession()
+
+local function plausible(at, now) at = ns.Finite(at); return at and at >= EPOCH and at <= now and at or nil end
+
+-- The saved days of absence that can be real for a mark at `at`: distinct whole days from the
+-- mark's to today's, before its deadline, at most DAYS (a damaged list counts for nothing more).
+local function realDays(list, at, now)
+	local out, have = {}, {}
+	for _, d in ipairs(type(list) == "table" and list or {}) do
+		d = ns.Finite(d)
+		if d and d == math.floor(d) and not have[d] and #out < DAYS and d >= math.floor(at / DAY)
+			and d <= math.floor(now / DAY) and d * DAY < at + Roster.GONE_AFTER then
+			have[d] = true
+			out[#out + 1] = d
+		end
+	end
+	return out
+end
+
+local function marked(g, key) return g ~= nil and type(g.gone) == "table" and g.gone[key] ~= nil end
+
+-- Whether key's records belong to a current member: our own key always; else the last trusted
+-- read and the signs since; before the first one, any character not marked in the saved data.
 function Roster.IsMember(key)
+	if ns.me and key == ns.me.key then return true end
 	local c = Roster.current
-	return c == nil or c[key] == true or (ns.me ~= nil and key == ns.me.key)
+	if c then return c[key] == true end
+	return not marked(ns.GuildDB(), key)
 end
 
--- Whether key's inventory and recipes are past the 30 days (deleted, or due at the next settled read).
+-- Whether key's inventory and recipes were deleted as departed (and it has shown no sign since).
 function Roster.Departed(g, key)
-	local at = type(g.gone) == "table" and ns.Finite(g.gone[key])
-	local now = ns.Finite(ns.Now())
-	if not (at and now and at >= EPOCH and at <= now) or (ns.me and key == ns.me.key) then return false end
-	return now - at >= Roster.GONE_AFTER
+	if ns.me and key == ns.me.key then return false end
+	local a = type(g.absent) == "table" and g.absent[key]
+	return type(a) == "table" and a.x == true
 end
 
-function Roster.Departures(g, members, whole)
+-- A positive sign that key is in the guild now. Returns true when that showed it again.
+function Roster.Present(g, key)
+	local was = Roster.IsMember(key)
+	if type(g.gone) == "table" then g.gone[key] = nil end
+	if type(g.absent) == "table" then g.absent[key] = nil end
+	session.due[key] = nil
+	if Roster.current then Roster.current[key] = true end
+	return not was
+end
+
+-- Asks the client for a fresh roster, SAME_ABSENCE seconds from now (once at a time).
+local function askLater()
+	if session.asking then return end
+	local s = session
+	s.asking = true
+	ns.After(SAME_ABSENCE, function()
+		if session ~= s then return end
+		s.asking = nil
+		s.askedAt = clock()
+		ns.Count("rosterAsked")
+		ns.Call(C_GuildInfo and C_GuildInfo.GuildRoster)
+	end)
+end
+
+-- Deletes key's inventory and recipes and what hangs on them; the mark stays, flagged deleted.
+local function delete(g, key, a)
+	for _, coll in ipairs({ "i", "r" }) do
+		local had = g.recs[coll][key] ~= nil
+		g.recs[coll][key], g.sigs[coll .. ":" .. key] = nil, nil
+		local conf = type(g.conf) == "table" and g.conf[key]
+		if type(conf) == "table" then conf[coll] = nil; if next(conf) == nil then g.conf[key] = nil end end
+		if had then
+			ns.Count("departedDeleted")
+			ns.Fire("HMD_RECORD", coll, key)
+		end
+	end
+	g.vers[key] = nil
+	a.x = true
+	ns.Sync.Forget(key)
+end
+
+-- One read of the verified guild: signs, then (trusted) membership, marks and deletions.
+-- eventAt: GetTime of the latest roster event this read follows.
+function Roster.Departures(g, members, info, eventAt)
 	local listed = {}
 	for _, m in ipairs(members) do listed[m.key] = true end
-	local gone = ns.TableIn(g, "gone")
-	for key in pairs(listed) do gone[key], absentSince[key] = nil, nil end
-	if not (whole and ns.ready and ns.me and listed[ns.me.key]) then return end
-	local was, changed = Roster.current, Roster.current == nil
-	for key in pairs(listed) do if not changed and not was[key] then changed = true end end
-	for key in pairs(was or {}) do if not listed[key] then changed = true end end
-	Roster.current = listed
+	local shown = false
+	for key in pairs(listed) do shown = Roster.Present(g, key) or shown end
+	if not (info.strict and info.offline and ns.ready and ns.me and listed[ns.me.key]) then
+		if shown then ns.Fire("HMD_MEMBERS") end
+		return
+	end
+	-- here: the listed characters, and those a row with a first name only may stand for
+	local short, here = {}, {}
+	for key in pairs(listed) do
+		here[key] = true
+		if not key:find(" ", 1, true) then short[key] = true end
+	end
+	if next(short) then
+		for _, coll in ipairs(ns.Sync.COLLS) do
+			for key in pairs(g.recs[coll]) do if short[key:match("^%S+")] then here[key] = true end end
+		end
+	end
+	local was, changed = Roster.current, Roster.current == nil or shown
+	for key in pairs(here) do if not changed and not was[key] then changed = true end end
+	for key in pairs(was or {}) do if not here[key] then changed = true end end
+	Roster.current = here
 	if changed then ns.Fire("HMD_MEMBERS") end
 	local now, t = ns.Finite(ns.Now()), clock()
 	if not (now and now >= EPOCH) then return end
-	local deleted = {}
+	if session.lastNow and (now < session.lastNow or now - session.lastNow > t - session.lastT + JUMP) then
+		session.unsteady = true
+		ns.Count("clockUnsteady")
+	end
+	session.lastNow, session.lastT = now, t
+	local fresh = session.askedAt ~= nil and (eventAt or -1) > session.askedAt
+	local gone, absent = ns.TableIn(g, "gone"), ns.TableIn(g, "absent")
+	local seen, due = {}, false
 	for _, coll in ipairs(ns.Sync.COLLS) do
 		for key in pairs(g.recs[coll]) do
-			if not listed[key] and key ~= ns.me.key then
-				local at = ns.Finite(gone[key])
-				if not (at and at >= EPOCH and at <= now) then at = now; gone[key] = now end
-				absentSince[key] = absentSince[key] or t
-				if coll ~= "p" and now - at >= Roster.GONE_AFTER and t - absentSince[key] >= SAME_ABSENCE then
-					g.recs[coll][key], g.sigs[coll .. ":" .. key] = nil, nil
-					local conf = type(g.conf) == "table" and g.conf[key]
-					if type(conf) == "table" then conf[coll] = nil; if next(conf) == nil then g.conf[key] = nil end end
-					g.vers[key] = nil
-					deleted[#deleted + 1] = { coll, key }
+			if not seen[key] and not here[key] and key ~= ns.me.key then
+				seen[key] = true
+				local at = plausible(gone[key], now)
+				if not at then at = now; gone[key] = now; absent[key] = nil end
+				local a = absent[key]
+				if type(a) ~= "table" then a = {}; absent[key] = a end
+				a.d = realDays(a.d, at, now)
+				local day = math.floor(now / DAY)
+				if now - at < Roster.GONE_AFTER and #a.d < DAYS then
+					local new = true
+					for _, d in ipairs(a.d) do if d == day then new = false end end
+					if new then a.d[#a.d + 1] = day end
+				end
+				if a.x ~= true and now - at >= Roster.GONE_AFTER and #a.d >= DAYS then
+					if session.due[key] and fresh and not session.unsteady then
+						delete(g, key, a)
+					else
+						session.due[key], due = true, true
+					end
 				end
 			end
 		end
 	end
-	for _, d in ipairs(deleted) do
-		ns.Count("departedDeleted")
-		ns.Fire("HMD_RECORD", d[1], d[2])
-	end
+	if due then askLater() end
 end
 
 -- The old guild's members are not the new guild's: forget them until the next roster read.
 ns.On("HMD_GUILD", function(_, was)
 	if was then Roster.members, Roster.online = {}, {} end
-	Roster.current, absentSince = nil, {}
+	Roster.current = nil
+	newSession()
 end)
 
+-- Our own login on a character is a sign it is in this guild.
+ns.On("HMD_READY", function()
+	local g = ns.GuildDB()
+	if g and ns.me then Roster.Present(g, ns.me.key) end
+end)
+
+local lastEvent       -- GetTime of the latest roster event
+local skipped = false -- a read came while the guild could not be verified
+
+local function readRoster()
+	local members, info = Roster.Read()
+	Roster.members = members
+	local on = {}
+	for _, m in ipairs(Roster.members) do if m.online then on[m.key] = true end end
+	Roster.online = on
+	local g = ns.GuildDB()
+	if g and info.guild then Roster.Departures(g, members, info, lastEvent) else skipped = true end
+	ns.Fire("HMD_ROSTER")
+end
+
 ns.On("GUILD_ROSTER_UPDATE", function()
-	ns.Debounce("rosterRead", 0.5, function()
-		local members, whole = Roster.ReadNative()
-		Roster.members = members
-		local on = {}
-		for _, m in ipairs(Roster.members) do if m.online then on[m.key] = true end end
-		Roster.online = on
-		local g = ns.GuildDB()
-		if g and not ns.guildUnverified then Roster.Departures(g, members, whole) end
-		ns.Fire("HMD_ROSTER")
-	end)
+	lastEvent = clock()
+	ns.Debounce("rosterRead", 0.5, readRoster)
+end)
+
+-- The guild verified again after a read we could not use: read the roster the client holds now.
+ns.On("HMD_GUILD_KNOWN", function()
+	if skipped and ns.guildKey then
+		skipped = false
+		ns.Debounce("rosterRead", 0.5, readRoster)
+	end
 end)

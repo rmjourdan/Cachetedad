@@ -161,6 +161,17 @@ function Sync.Hello()
 	return Sync.Broadcast("hello", { t = "h", v = ns.VERSION, p = ns.PROTO, d = Sync.Digest(g.recs) })
 end
 
+-- A departed member's inventory and recipes were deleted (Roster.lua): nothing of them goes out any
+-- more, queued or half sent (a relay still waiting finds no record and sends nothing); a queued
+-- hello, even half sent, is built again.
+function Sync.Forget(key)
+	for _, coll in ipairs({ "i", "r" }) do ns.Net.Drop("r:" .. coll .. ":" .. key, true) end
+	if ns.Net.IsQueued("hello") then
+		ns.Net.Drop("hello", true)
+		Sync.Hello()
+	end
+end
+
 -- While the guild's name cannot be read (a loading screen), our own reads are not stored or sent:
 -- the guild may have changed. The latest read of each collection is staged here, in memory, for
 -- the membership we were last verified in: when that same guild is read again it is published
@@ -307,6 +318,9 @@ ns.On("HMD_PART", function(sender, raw, text)
 	if type(msg) ~= "table" then ns.Count("rejected.decode"); return end
 	ns.Count("recvMsgs")
 	ns.members[sender] = raw
+	-- a message from a character is a sign it is in the guild (Roster.lua): before its records are
+	-- weighed, so a member coming back is taken at once
+	if ns.Roster.Present(g, sender) then ns.Fire("HMD_MEMBERS") end
 	if msg.t == "h" then onHello(g, sender, msg)
 	elseif msg.t == "r" then onRecord(g, sender, msg)
 	elseif msg.t == "e" then ns.Errors.OnReport(sender, msg)   -- 0.5.0: a guildmate's error summary

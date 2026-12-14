@@ -228,6 +228,16 @@ function ns.GuildDB(gk)
 	return g
 end
 
+-- The guild the client names this moment: its key and name; nil outside a guild; false in a guild
+-- whose name cannot be read.
+function ns.ReadGuildKey()
+	if not ns.Call(_G.IsInGuild) then return nil end
+	local name = ns.Clean(ns.Call(_G.GetGuildInfo, "player"))
+	if not (type(name) == "string" and name ~= "") then return false end
+	local realm = ns.Clean(ns.Call(_G.GetNormalizedRealmName)) or ""
+	return name:lower() .. "@" .. tostring(realm):lower(), name
+end
+
 -- Reads the guild name; fires HMD_GUILD(guildKey, previousKey) when it becomes known or changes.
 -- A change from one guild (leaving, or a new one without a reload) ends readiness: the listeners
 -- drop what was held for the old guild (send queue, relays, partial messages, the live index) and
@@ -237,10 +247,8 @@ end
 -- it (retried every few seconds). ns.guildKnown: a read has settled the guild state once (a
 -- name, or no guild); HMD_GUILD_KNOWN follows every such read.
 function ns.RefreshGuild()
-	local name
-	local inGuild = ns.Call(_G.IsInGuild)
-	if inGuild then name = ns.Clean(ns.Call(_G.GetGuildInfo, "player")) end
-	if inGuild and not (type(name) == "string" and name ~= "") then
+	local gk, name = ns.ReadGuildKey()
+	if gk == false then
 		if not ns.guildUnverified then
 			ns.guildUnverified = true
 			ns.Count("guildUnverified")
@@ -255,11 +263,6 @@ function ns.RefreshGuild()
 		return ns.guildKey
 	end
 	ns.guildUnverified = nil
-	local gk
-	if inGuild then
-		local realm = ns.Clean(ns.Call(_G.GetNormalizedRealmName)) or ""
-		gk = name:lower() .. "@" .. tostring(realm):lower()
-	end
 	if gk ~= ns.guildKey then
 		local was = ns.guildKey
 		ns.guildKey, ns.guildName = gk, gk and name or nil
