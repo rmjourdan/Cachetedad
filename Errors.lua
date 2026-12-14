@@ -92,12 +92,15 @@ end
 
 -- Names an error message quotes, with where they live: a variable of the frame (column 0 of the
 -- dump: "local 'b'", "upvalue 'b'", or a bare 'b') or a field of one of its tables ("field
--- 'closed'", "method 'x'"). A global is not in the dump. { { name, isVariable }, ... }
+-- 'closed'", "method 'x'"). A global is not in the dump. Each name once. { { name, isVariable }, ... }
 local function namedIn(msg)
-	local out = {}
+	local out, seen = {}, {}
 	for pre, name in msg:gmatch("(%a*)%s*'([%a_][%w_]*)'") do
-		if pre == "field" or pre == "method" then out[#out + 1] = { name, false }
-		elseif pre ~= "global" then out[#out + 1] = { name, true } end
+		local isVar = not (pre == "field" or pre == "method")
+		if pre ~= "global" and not seen[name .. tostring(isVar)] then
+			seen[name .. tostring(isVar)] = true
+			out[#out + 1] = { name, isVar }
+		end
 	end
 	return out
 end
@@ -106,10 +109,13 @@ end
 local function namePattern(n) return (n[2] and "\n" or "\n%s+") .. n[1] .. "%s*=" end
 
 -- True when the locals text lo has every name the message quotes where it lives (a field of the
--- same name does not stand for a variable), or the message quotes none.
+-- same name does not stand for a variable), each exactly once, or the message quotes none. A
+-- name shown in several places (the same field in many tables, a shadowed local) does not say
+-- which one failed, so a later sample may still replace it.
 local function hasNamed(lo, msg)
 	for _, n in ipairs(namedIn(msg)) do
-		if not (lo and ("\n" .. lo):find(namePattern(n))) then return false end
+		local _, count = ("\n" .. (lo or "")):gsub(namePattern(n), "")
+		if count ~= 1 then return false end
 	end
 	return true
 end
@@ -122,9 +128,11 @@ end
 -- frames, functions, temporaries). A table keeps its first-level fields only, the named ones
 -- first, whole entries only; its last line says how many were left out, and that line and the
 -- closing brace count in its budget. A name the parse did not find where it lives (an indented,
--- packed or unclosed dump) is shown by the text after its first mention in the dump, marked "~ "
--- and ahead of everything; such a line does not count as found, so a later sample may replace it.
-local LOC_VARS, LOC_LINE, LOC_TABLE, LOC_FIELDS = 12, 96, 240, 12
+-- packed or unclosed dump) is shown by the text after each of its first LOC_ALT mentions in the
+-- dump (the first may be another table's field of that name), marked "~ " and ahead of
+-- everything, inside the same byte budget; such a line does not count as found, so a later
+-- sample may replace it. Only the byte budget limits how many variables are kept.
+local LOC_ALT, LOC_LINE, LOC_TABLE, LOC_FIELDS = 3, 96, 240, 12
 local NOISY = { L = true, ns = true, _G = true }
 local function nameOf(text) return text:match("^(.-)%s*=%s") or text:match("^(.-)%s*=$") or text end
 
@@ -182,20 +190,23 @@ function E.Locals(raw, msg)
 		end
 	end
 	local out, size, left = {}, 0, 0
+	local budget = MAX_LOCALS - #L.ERR_OMITTED - #L.ERR_LOCALS_CUT - 16
 	local found = table.concat(first, "\n")
 	for _, n in ipairs(names) do
 		if not ("\n" .. found):find(namePattern(n)) then
-			local at = (" " .. raw):find("[^%w_]" .. n[1] .. "%s*=")
-			if at then
-				out[#out + 1] = "~ " .. cutLine(raw:sub(at):match("^[^\n]*"):match("^(.-)%s*$"), LOC_LINE)
-				size = size + #out[#out] + 1
+			local from = 1
+			for _ = 1, LOC_ALT do
+				local at = (" " .. raw):find("[^%w_]" .. n[1] .. "%s*=", from)
+				if not at then break end
+				local alt = "~ " .. cutLine(raw:sub(at):match("^[^\n]*"):match("^(.-)%s*$"), LOC_LINE)
+				if size + #alt + 1 <= budget then out[#out + 1], size = alt, size + #alt + 1 end
+				from = at + 1
 			end
 		end
 	end
-	local budget = MAX_LOCALS - #L.ERR_OMITTED - #L.ERR_LOCALS_CUT - 16
 	for _, group in ipairs({ first, rest, again, noisy }) do
 		for _, block in ipairs(group) do
-			if #out < LOC_VARS and size + #block + 1 <= budget then
+			if size + #block + 1 <= budget then
 				out[#out + 1], size = block, size + #block + 1
 			else
 				left = left + 1
