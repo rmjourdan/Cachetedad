@@ -247,7 +247,11 @@ local function onRecord(g, sender, msg)
 	end
 	if st ~= "own" and mine and current then ns.Net.Drop("r:" .. pk) end
 	if st == "own" then
+		local had = g.recs[coll][key] ~= nil
 		local adopted = Sync.AdoptOwn(g, coll, key, rec, ns.Now())
+		-- the first copy of a collection we had nothing of (a wiped SavedVariables): kept at their
+		-- revision, sent to no one, and indexed and shown now, not at the next changed scan
+		if not had and g.recs[coll][key] then ns.Fire("HMD_RECORD", coll, key) end
 		-- What the client cannot read again is merged from their copy, so a wiped SavedVariables or a
 		-- second PC never erases it: milestone times (p) and the last bank read (i, until the bank
 		-- is opened again).
