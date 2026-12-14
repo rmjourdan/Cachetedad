@@ -329,14 +329,14 @@ function Browse.Accept(r, state, online, names)
 	local cat = state.cat
 	if not cat then return true end
 	if r.kind == "craft" then
-		local rkey = Index.RecipeKey(r.spell, r.item)
-		local prof = Index.RecipeProf(rkey)
-		if not prof then return false end
+		-- the profession this crafter published the recipe under (two members may file the same
+		-- recipe under two languages' names: each one stays under its own)
 		local top, sub = parseCat(cat)
-		if top ~= "p:" .. prof then return false end
+		local prof = top and top:match("^p:(.+)$")
+		local rkey = Index.RecipeKey(r.spell, r.item)
+		local e = prof and rkey and Index.Professions()[prof] and Index.Professions()[prof][rkey]
+		if not (e and e.who[r.key]) then return false end
 		if not sub then return true end
-		local e = Index.Professions()[prof] and Index.Professions()[prof][rkey]
-		if not e then return false end
 		-- the subgroup the recipe is shown in (several kinds can share it, Browse.GroupFor)
 		local key, label = Browse.RecipeKind(e, names)
 		local g = profGroups(prof, names)[label]

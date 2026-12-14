@@ -15,13 +15,12 @@ local tipCache = {}  -- itemID -> { have, craft } | false
 -- profession name -> { [rkey] = { spell, item, who = { [key] = true } } }; rkey is the spell id,
 -- or -itemID for a recipe the client gave no spell for. Feeds the browse tree.
 local profs = {}
-local recipeProf = {} -- rkey -> profession name
 local catNames = {}   -- trade-skill category id -> name as some member's client gave it
 local dirty = { all = true } -- browse groups to rebuild: "p:<profession>" or "items" -> true
 
 function Index.Clear()
 	has, crafts, spells, spellItem, contrib, tipCache = {}, {}, {}, {}, {}, {}
-	profs, recipeProf, catNames, dirty = {}, {}, {}, { all = true }
+	profs, catNames, dirty = {}, {}, { all = true }
 end
 
 function Index.RecipeKey(spell, item)
@@ -118,7 +117,6 @@ function Index.Update(coll, key, rec)
 					local cat = cats and cats[(i + 1) / 2]
 					if not e.cat and type(cat) == "number" and cat > 0 then e.cat = cat end
 					if not e.who[key] then e.who[key] = true; rp[#rp + 1] = { pname, rkey } end
-					recipeProf[rkey] = pname
 				end
 				if type(rid) == "number" and rid > 0 then
 					spells[rid] = spells[rid] or {}
@@ -153,7 +151,6 @@ end
 function Index.Has(itemID) return has[itemID] end
 function Index.Items() return has end
 function Index.Professions() return profs end
-function Index.RecipeProf(rkey) return rkey and recipeProf[rkey] end
 function Index.CategoryName(id) return catNames[id] end
 
 -- Characters that shared anything: { [key] = true }.
