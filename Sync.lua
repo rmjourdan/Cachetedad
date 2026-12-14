@@ -56,12 +56,20 @@ function Sync.Accept(recs, coll, key, rec, myKey, limit)
 	return "stale"
 end
 
--- key -> revision per collection; a damaged saved record is left out (nothing a peer can compare).
+-- Whether a stored copy may go out: valid, and not dated past our clock plus SKEW. A future-dated
+-- copy an older version saved is kept as it is, but not advertised, offered or sent.
+local function sendable(rec)
+	if not Sync.Valid(rec) then return false end
+	local now = ns.Finite(ns.Now())
+	return not (now and now >= EPOCH and rec.at > now + Sync.SKEW)
+end
+
+-- key -> revision per collection; a damaged or future-dated saved record is left out.
 function Sync.Digest(recs)
 	local out = {}
 	for _, coll in ipairs(Sync.COLLS) do
 		local d = {}
-		for key, rec in pairs(recs[coll]) do if Sync.Valid(rec) then d[key] = rec.rev end end
+		for key, rec in pairs(recs[coll]) do if sendable(rec) then d[key] = rec.rev end end
 		out[coll] = d
 	end
 	return out
@@ -75,7 +83,7 @@ function Sync.ToSend(recs, digest)
 		local theirs = type(digest[coll]) == "table" and digest[coll] or {}
 		for key, rec in pairs(recs[coll]) do
 			local r = ns.Finite(theirs[key])
-			if Sync.Valid(rec) and (not r or rec.rev > r) then out[#out + 1] = { coll, key } end
+			if sendable(rec) and (not r or rec.rev > r) then out[#out + 1] = { coll, key } end
 		end
 	end
 	return out
@@ -163,7 +171,7 @@ end
 function Sync.SendRecord(coll, key)
 	local g = ns.GuildDB()
 	local rec = g and g.recs[coll][key]
-	if not rec then return end
+	if not sendable(rec) then return end
 	Sync.Broadcast("r:" .. coll .. ":" .. key, { t = "r", c = coll, k = key, rev = rec.rev, at = rec.at, d = rec.d })
 end
 
