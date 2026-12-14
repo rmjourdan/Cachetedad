@@ -136,12 +136,24 @@ end
 local LOC_ALT, LOC_LINE, LOC_TABLE, LOC_FIELDS = 3, 96, 240, 12
 local NOISY = { L = true, ns = true, _G = true }
 -- A dump line read in either shape: the client's ("L=<table>{", " KEY=\"value\"", "b=nil") or the
--- spaced one ("L = <table> {", " key = value"). Its name is the text before the first "=", and the
--- line is written back spaced ("name = value", "<table> {"), so every rule and the copy read one shape.
+-- spaced one ("L = <table> {", " key = value"). Its key is the text before the first "=", or a
+-- bracketed key whole (["x=y"], [7]: an "=" or a brace inside it is not the line's), and the line
+-- is written back spaced ("key = value", "<table> {"), so every rule and the copy read one shape.
+-- The name matched with the message is the key, unquoted (["bad"] is bad).
 -- Seen in a real client dump: the table head and its fields; assumed: scalars and the closing "}".
-local function nameOf(text) return (text:match("^([^=]-)%s*=") or text) end
+local function split(text)
+	local key, value = text:match('^(%[%b""%])%s*=%s*(.*)$')
+	if not key then key, value = text:match("^(%[%b''%])%s*=%s*(.*)$") end
+	if not key then key, value = text:match("^(%[[^%]\"']*%])%s*=%s*(.*)$") end
+	if not key then key, value = text:match("^([^=]-)%s*=%s*(.*)$") end
+	return key, value
+end
+local function nameOf(text)
+	local key = split(text) or text
+	return key:match('^%["(.*)"%]$') or key:match("^%['(.*)'%]$") or key
+end
 local function spaced(text)
-	local name, value = text:match("^([^=]-)%s*=%s*(.*)$")
+	local name, value = split(text)
 	if not name or name == "" then return text end
 	return name .. " = " .. (value:gsub("^<table>%s*{$", "<table> {"))
 end
@@ -211,15 +223,25 @@ function E.Locals(raw, msg)
 	local out, size, left = {}, 0, 0
 	local budget = MAX_LOCALS - #L.ERR_OMITTED - #L.ERR_LOCALS_CUT - 16
 	local found = table.concat(first, "\n")
+	-- the exact hits keep their room: mentions found by text only use what is left
+	local reserved = #first > 0 and #found + 1 or 0
 	for _, n in ipairs(names) do
 		if not ("\n" .. found):find(namePattern(n)) then
+			-- a line that starts with the name (a variable of its own) first, then other mentions
+			local starts, others = {}, {}
 			local from = 1
-			for _ = 1, LOC_ALT do
+			while #starts < LOC_ALT do
 				local at = (" " .. raw):find("[^%w_]" .. n[1] .. "%s*=", from)
 				if not at then break end
-				local alt = "~ " .. cutLine(spaced(raw:sub(at):match("^[^\n]*"):match("^(.-)%s*$")), LOC_LINE)
-				if size + #alt + 1 <= budget then out[#out + 1], size = alt, size + #alt + 1 end
+				if at == 1 or raw:sub(at - 1, at - 1) == "\n" then starts[#starts + 1] = at
+				elseif #others < LOC_ALT then others[#others + 1] = at end
 				from = at + 1
+			end
+			for _, o in ipairs(others) do starts[#starts + 1] = o end
+			for k = 1, math.min(LOC_ALT, #starts) do
+				local at = starts[k]
+				local alt = "~ " .. cutLine(spaced(raw:sub(at):match("^[^\n]*"):match("^(.-)%s*$")), LOC_LINE)
+				if size + #alt + 1 + reserved <= budget then out[#out + 1], size = alt, size + #alt + 1 end
 			end
 		end
 	end
