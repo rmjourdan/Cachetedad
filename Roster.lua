@@ -29,8 +29,9 @@ function Roster.ReadNative()
 	return out
 end
 
--- Peer data is untrusted: keep only values of the expected type (sorting mixes them otherwise).
-local function num(v) return type(v) == "number" and v or nil end
+-- Peer data is untrusted: keep only values of the expected type (sorting mixes them otherwise),
+-- and numbers only when finite (NaN breaks every comparison of a sort).
+local function num(v) return ns.Finite(v) end
 local function str(v) return type(v) == "string" and v or nil end
 
 local function profs(d)
@@ -54,7 +55,7 @@ function Roster.BuildRows(members, recs, vers)
 		local row = {
 			key = key, display = str(d.n), class = str(d.c), level = num(d.l), spec = str(d.s), ilvl = num(d.il), profs = profs(d),
 			main = type(d.mn) == "string" and d.mn ~= key and d.mn or nil,
-			fresh = { p = p and p.at, i = i and i.at, r = r and r.at, k = i and type(i.d) == "table" and num(i.d.ka) or nil },
+			fresh = { p = p and num(p.at), i = i and num(i.at), r = r and num(r.at), k = i and type(i.d) == "table" and num(i.d.ka) or nil },
 			hasAddon = (p or i or r) and true or false,
 			version = vers and vers[key] and str(vers[key].v),
 		}
@@ -68,8 +69,8 @@ function Roster.BuildRows(members, recs, vers)
 		row.whisper = m.whisper
 		row.rank, row.rankIndex, row.className, row.zone, row.note = m.rank, m.rankIndex, m.className, m.zone, m.note
 		row.class = m.class or row.class
-		row.level = m.level or row.level
-		row.online, row.seen = m.online, m.seen
+		row.level = num(m.level) or row.level
+		row.online, row.seen = m.online, num(m.seen)
 	end
 	if #members == 0 then
 		for key in pairs(recs.p) do if not byKey[key] then add(key) end end

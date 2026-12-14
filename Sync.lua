@@ -17,8 +17,8 @@ local HELLO_EVERY = 900      -- seconds between periodic hellos
 -- Pure rules (tested headless)
 ---------------------------------------------------------------------------
 function Sync.Valid(rec)
-	return type(rec) == "table" and type(rec.rev) == "number" and rec.rev >= 1 and rec.rev == math.floor(rec.rev)
-		and type(rec.at) == "number" and type(rec.d) == "table"
+	return type(rec) == "table" and ns.Finite(rec.rev) and rec.rev >= 1 and rec.rev == math.floor(rec.rev)
+		and ns.Finite(rec.at) and type(rec.d) == "table" and true or false
 end
 
 -- Is record a newer than b?
@@ -60,8 +60,8 @@ function Sync.ToSend(recs, digest, times)
 		local theirs = type(digest[coll]) == "table" and digest[coll] or {}
 		local at = type(times) == "table" and type(times[coll]) == "table" and times[coll] or {}
 		for key, rec in pairs(recs[coll]) do
-			local r, t = theirs[key], ns.Finite(at[key])
-			if type(r) ~= "number" or rec.rev > r or (rec.rev == r and t and rec.at > t) then out[#out + 1] = { coll, key } end
+			local r, t = ns.Finite(theirs[key]), ns.Finite(at[key])
+			if not r or rec.rev > r or (rec.rev == r and t and rec.at > t) then out[#out + 1] = { coll, key } end
 		end
 	end
 	return out

@@ -23,9 +23,15 @@ function Index.Clear()
 	profs, catNames, dirty = {}, {}, { all = true }
 end
 
+-- A positive whole id, or nil: NaN, infinite, fractional or negative ids from a peer are none.
+local function id(v)
+	v = ns.Finite(v)
+	return v and v > 0 and v == math.floor(v) and v or nil
+end
+
 function Index.RecipeKey(spell, item)
-	if type(spell) == "number" and spell > 0 then return spell end
-	if type(item) == "number" and item > 0 then return -item end
+	if id(spell) then return spell end
+	if id(item) then return -item end
 	return nil
 end
 
@@ -74,12 +80,12 @@ end
 local function addFlat(key, list, field, ids)
 	if type(list) ~= "table" then return end
 	for i = 1, #list - 1, 2 do
-		local id, n = list[i], list[i + 1]
-		if type(id) == "number" and type(n) == "number" then
-			local t = has[id]
-			if not t then t = {}; has[id] = t end
+		local item, n = id(list[i]), ns.Finite(list[i + 1])
+		if item and n then
+			local t = has[item]
+			if not t then t = {}; has[item] = t end
 			local e = t[key]
-			if not e then e = { b = 0, k = 0, e = 0 }; t[key] = e; ids[#ids + 1] = id end
+			if not e then e = { b = 0, k = 0, e = 0 }; t[key] = e; ids[#ids + 1] = item end
 			e[field] = e[field] + n
 		end
 	end
@@ -113,10 +119,10 @@ function Index.Update(coll, key, rec)
 			local cats = type(p) == "table" and type(p.c) == "table" and p.c or nil
 			local cn = type(p) == "table" and type(p.cn) == "table" and p.cn or {}
 			for j = 1, #cn - 1, 2 do
-				if type(cn[j]) == "number" and type(cn[j + 1]) == "string" and not catNames[cn[j]] then catNames[cn[j]] = cn[j + 1] end
+				if id(cn[j]) and type(cn[j + 1]) == "string" and not catNames[cn[j]] then catNames[cn[j]] = cn[j + 1] end
 			end
 			for i = 1, #x - 1, 2 do
-				local rid, item = x[i], x[i + 1]
+				local rid, item = id(x[i]) or 0, id(x[i + 1]) or 0   -- an unusable id is an unknown one
 				local rkey = group and Index.RecipeKey(rid, item)
 				if rkey then
 					local e = group[rkey]
@@ -125,7 +131,7 @@ function Index.Update(coll, key, rec)
 						group[rkey] = e
 					end
 					local cat = cats and cats[(i + 1) / 2]
-					if not e.cat and type(cat) == "number" and cat > 0 then e.cat = cat end
+					if not e.cat and id(cat) then e.cat = cat end
 					if not e.who[key] then e.who[key] = true; rp[#rp + 1] = { pname, rkey } end
 				end
 				if type(rid) == "number" and rid > 0 then

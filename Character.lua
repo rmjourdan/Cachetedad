@@ -6,7 +6,7 @@ local L = ns.L
 local Character = {}
 ns.Character = Character
 
-local function num(v) return type(v) == "number" and v == v and v or nil end
+local function num(v) return ns.Finite(v) end
 local function str(v) return type(v) == "string" and v ~= "" and #v <= 60 and v or nil end
 
 -- A peer's profile data table, or an empty one.

@@ -14,7 +14,10 @@ Events.PROF_STEPS = { 150, 225, 300 }
 local MAX_ENTRIES = 120   -- ponytail: whole list rides in every profile send; milestones are kept first
 local MAX_NAMES = 30
 
-local function int(v) return type(v) == "number" and v == math.floor(v) and v or nil end
+local function int(v)
+	v = ns.Finite(v)
+	return v and v == math.floor(v) and v or nil
+end
 
 local function milestone(kind, value)
 	if kind == PROF then return true end
