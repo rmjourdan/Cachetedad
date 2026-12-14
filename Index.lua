@@ -9,8 +9,9 @@ ns.Index = Index
 local has = {}       -- itemID -> { [key] = { b, k, e } }
 local crafts = {}    -- itemID -> { [key] = recipeID }
 local spells = {}    -- recipeID -> { [key] = true }   (every recipe, enchants included)
-local spellItem = {} -- recipeID -> crafted itemID (0 for enchants)
-local contrib = {}   -- key -> { i = { itemIDs }, r = { recipeIDs } } to undo a character's entries
+local outputs = {}   -- recipeID -> { [itemID] = { [key] = true } }: who gave that output for it
+local bare = {}      -- recipeID -> { [key] = true }: who gave it with no output (enchants, unknown)
+local contrib = {}   -- key -> { i = { itemIDs }, r = { recipeIDs }, ... } to undo a character's entries
 local tipCache = {}  -- itemID -> { have, craft } | false
 -- profession name -> { [rkey] = { spell, item, who = { [key] = true } } }; rkey is the spell id,
 -- or -itemID for a recipe the client gave no spell for. Feeds the browse tree.
@@ -19,7 +20,7 @@ local catNames = {}   -- trade-skill category id -> name as some member's client
 local dirty = { all = true } -- browse groups to rebuild: "p:<profession>" or "items" -> true
 
 function Index.Clear()
-	has, crafts, spells, spellItem, contrib, tipCache = {}, {}, {}, {}, {}, {}
+	has, crafts, spells, outputs, bare, contrib, tipCache = {}, {}, {}, {}, {}, {}, {}
 	profs, catNames, dirty = {}, {}, { all = true }
 end
 
@@ -50,17 +51,21 @@ local function remove(key, coll)
 		end
 		for _, item in ipairs(c.ri or {}) do
 			local t = crafts[item]
-			if t then
-				local rid = t[key]
-				t[key] = nil
-				if next(t) == nil then crafts[item] = nil end
-				-- the spell's output mapping lasts while some crafter still gives that output
-				if rid and rid > 0 and spellItem[rid] == item then
-					local live = false
-					for _, r in pairs(crafts[item] or {}) do if r == rid then live = true; break end end
-					if not live then spellItem[rid] = nil end
-				end
+			if t then t[key] = nil; if next(t) == nil then crafts[item] = nil end end
+		end
+		-- each spell -> output edge this character gave, and each spell it gave with no output
+		for _, edge in ipairs(c.re or {}) do
+			local byItem = outputs[edge[1]]
+			local who = byItem and byItem[edge[2]]
+			if who then
+				who[key] = nil
+				if next(who) == nil then byItem[edge[2]] = nil end
+				if next(byItem) == nil then outputs[edge[1]] = nil end
 			end
+		end
+		for _, rid in ipairs(c.rb or {}) do
+			local who = bare[rid]
+			if who then who[key] = nil; if next(who) == nil then bare[rid] = nil end end
 		end
 		for _, pr in ipairs(c.rp or {}) do
 			local group = profs[pr[1]]
@@ -72,7 +77,7 @@ local function remove(key, coll)
 			end
 			dirty["p:" .. pr[1]] = true
 		end
-		c.ri, c.rp = nil, nil
+		c.ri, c.rp, c.re, c.rb = nil, nil, nil, nil
 	end
 	c[coll] = nil
 end
@@ -109,7 +114,7 @@ function Index.Update(coll, key, rec)
 		contrib[key].i = ids
 	else
 		-- A recipe is { spellID or 0, crafted itemID or 0 }: the classic window may give no spell id.
-		local rids, items, rp = {}, {}, {}
+		local rids, items, rp, re, rb = {}, {}, {}, {}, {}
 		for _, p in ipairs(type(d.pr) == "table" and d.pr or {}) do
 			local x = type(p) == "table" and type(p.x) == "table" and p.x or {}
 			local pname = type(p) == "table" and type(p.n) == "string" and p.n ~= "" and p.n or nil
@@ -141,14 +146,22 @@ function Index.Update(coll, key, rec)
 					spells[rid][key] = true
 				end
 				if type(item) == "number" and item > 0 then
-					if type(rid) == "number" and rid > 0 then spellItem[rid] = item end
 					crafts[item] = crafts[item] or {}
 					if not crafts[item][key] then items[#items + 1] = item end
 					crafts[item][key] = type(rid) == "number" and rid or 0
+					if rid > 0 then
+						local byItem = outputs[rid] or {}
+						outputs[rid] = byItem
+						byItem[item] = byItem[item] or {}
+						if not byItem[item][key] then byItem[item][key] = true; re[#re + 1] = { rid, item } end
+					end
+				elseif rid > 0 then
+					bare[rid] = bare[rid] or {}
+					if not bare[rid][key] then bare[rid][key] = true; rb[#rb + 1] = rid end
 				end
 			end
 		end
-		contrib[key].r, contrib[key].ri, contrib[key].rp = rids, items, rp
+		contrib[key].r, contrib[key].ri, contrib[key].rp, contrib[key].re, contrib[key].rb = rids, items, rp, re, rb
 	end
 end
 
@@ -258,26 +271,37 @@ local MAX_RESULTS = 200
 -- key, item, spell, count, online }, the number of ids whose name was not loaded yet, how many
 -- results passed the filters (more than shown when cut) and how many matched before them.
 function Index.Search(q, names, online, accept)
-	local out, missing = {}, 0
+	local out, missing, rows = {}, 0, {}
+	-- one row per kind, character and item (or spell, for a recipe given with no output)
+	local function push(id, r)
+		if not rows[id] then rows[id] = true; out[#out + 1] = r end
+	end
 	local function addItem(id)
 		for key, e in pairs(has[id] or {}) do
-			if e.b > 0 then out[#out + 1] = { kind = "has", key = key, item = id, count = e.b } end
-			if e.k > 0 then out[#out + 1] = { kind = "bank", key = key, item = id, count = e.k } end
-			if e.e > 0 then out[#out + 1] = { kind = "worn", key = key, item = id, count = e.e } end
+			if e.b > 0 then push("has:" .. key .. ":" .. id, { kind = "has", key = key, item = id, count = e.b }) end
+			if e.k > 0 then push("bank:" .. key .. ":" .. id, { kind = "bank", key = key, item = id, count = e.k }) end
+			if e.e > 0 then push("worn:" .. key .. ":" .. id, { kind = "worn", key = key, item = id, count = e.e }) end
 		end
-		for key, rid in pairs(crafts[id] or {}) do out[#out + 1] = { kind = "craft", key = key, item = id, spell = rid > 0 and rid or nil, count = 0 } end
+		for key, rid in pairs(crafts[id] or {}) do
+			push("craft:" .. key .. ":" .. id, { kind = "craft", key = key, item = id, spell = rid > 0 and rid or nil, count = 0 })
+		end
 	end
-	-- the spell's crafted item (holders and crafters) when known, plus its crafters whose client
-	-- gave no output for it
+	-- crafters who gave this spell with no output, unless they also gave it one
+	local function addBare(rid)
+		for key in pairs(bare[rid] or {}) do
+			local withOutput = false
+			for _, who in pairs(outputs[rid] or {}) do if who[key] then withOutput = true end end
+			if not withOutput then push("spell:" .. key .. ":" .. rid, { kind = "craft", key = key, spell = rid, count = 0 }) end
+		end
+	end
+	-- each crafter of the spell once: with the output it gave (then the item's holders and other
+	-- crafters), or with none when its client gave none
 	local function addSpell(rid)
-		local item, covered = spellItem[rid], {}
-		if item and item > 0 then
-			for key, r in pairs(crafts[item] or {}) do if r == rid then covered[key] = true end end
-			addItem(item)
+		for item, who in pairs(outputs[rid] or {}) do
+			for key in pairs(who) do push("craft:" .. key .. ":" .. item, { kind = "craft", key = key, item = item, spell = rid, count = 0 }) end
 		end
-		for key in pairs(spells[rid] or {}) do
-			if not covered[key] then out[#out + 1] = { kind = "craft", key = key, spell = rid, count = 0 } end
-		end
+		for item in pairs(outputs[rid] or {}) do addItem(item) end
+		addBare(rid)
 	end
 	if not q then return out, 0, 0, 0 end
 	if q.item then addItem(q.item)
@@ -295,8 +319,9 @@ function Index.Search(q, names, online, accept)
 				if name == nil then missing = missing + 1 elseif match(name) then seen[id] = true; addItem(id) end
 			end
 		end
-		for rid in pairs(spells) do
-			if (spellItem[rid] or 0) == 0 and match(names.spell(rid)) then addSpell(rid) end
+		-- a recipe found by its output's name above; one given with no output by its own name
+		for rid in pairs(bare) do
+			if match(names.spell(rid)) then addBare(rid) end
 		end
 	end
 	for _, r in ipairs(out) do r.online = online(r.key) and true or false end
