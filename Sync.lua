@@ -22,15 +22,27 @@ function Sync.Valid(rec)
 		and ns.Finite(rec.at) and type(rec.d) == "table" and true or false
 end
 
--- Is record a newer than b? A saved copy that is not a valid record (a damaged save) is older
--- than any valid one. limit (optional): a time past it is no real time (a future-dated copy) and
--- loses a tie to any real one, so a copy saved with such a time does not pin its revision.
+-- The revision of a saved copy that still has its data, or nil (a damaged save: nothing to keep).
+-- A damaged time alone does not make a copy absent.
+local function revOf(rec)
+	if type(rec) ~= "table" or type(rec.d) ~= "table" then return nil end
+	local r = ns.Finite(rec.rev)
+	return r and r >= 1 and r == math.floor(r) and r or nil
+end
+
+-- Is record a newer than b? The revision decides first. A saved copy with no usable revision or
+-- data is older than any valid one; one whose time is damaged loses a tie at its revision only.
+-- limit (optional): a time past it is no real time (a future-dated copy) and loses a tie to any
+-- real one, so a copy saved with such a time does not pin its revision.
 function Sync.Newer(a, b, limit)
-	if not (b and Sync.Valid(b)) then return true end
+	local rb = revOf(b)
+	if not rb then return true end
 	if not Sync.Valid(a) then return false end
-	if a.rev ~= b.rev then return a.rev > b.rev end
-	local function t(x) return (limit and x.at > limit) and -math.huge or x.at end
-	return t(a) > t(b)
+	if a.rev ~= rb then return a.rev > rb end
+	local bt = ns.Finite(b.at)
+	if not bt then return true end
+	local function t(x) return (limit and x > limit) and -math.huge or x end
+	return t(a.at) > t(bt)
 end
 
 -- Stores a peer's record when newer. Returns "stored", "stale", "own" (our key) or "invalid".
@@ -113,7 +125,7 @@ end
 -- times: bumping it would relabel our copy as the newest, over a later scan made elsewhere.
 function Sync.AdoptOwn(g, coll, key, rec, now)
 	local mine = g.recs[coll][key]
-	if mine and Sync.Valid(mine) then
+	if revOf(mine) then
 		if rec.rev <= mine.rev then return nil end
 		mine.rev, mine.at = rec.rev + 1, now
 		return mine
@@ -253,7 +265,7 @@ local function onRecord(g, sender, msg)
 	local mine = g.recs[coll][key]
 	if st ~= "own" and mine and Sync.Valid(mine) and msg.rev >= mine.rev then ns.Net.Drop("r:" .. pk) end
 	if st == "own" then
-		local had = Sync.Valid(g.recs[coll][key])
+		local had = revOf(g.recs[coll][key]) ~= nil
 		local adopted = Sync.AdoptOwn(g, coll, key, rec, ns.Now())
 		-- the first copy of a collection we had nothing of (a wiped SavedVariables): kept at their
 		-- revision, sent to no one, and indexed and shown now, not at the next changed scan
