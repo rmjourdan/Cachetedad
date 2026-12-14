@@ -322,6 +322,7 @@ ns.commands.diag = function()
 	end
 	if ns.lastError then ns.Print("lastError=" .. ns.lastError) end
 	if ns.lastApiError then ns.Print("lastApiError=" .. ns.lastApiError) end
+	ns.Print("identity=" .. (ns.identityProof or "-"))
 end
 
 -- /kht probe: which Forever APIs exist (for the in-game test).
@@ -393,13 +394,42 @@ ns.On("PLAYER_LOGIN", function()
 	ns.Fire("HMD_LOGIN")
 end)
 
--- Sync starts only when a roster row carries exactly our name. A first name alone is never taken
--- as proof, not even when one member has it: a roster read in parts may list only some of them.
--- We wait for a fuller name or roster meanwhile (/kht diag counts meUnresolved).
+-- True when one of the values is the text guid.
+local function carries(guid, ...)
+	for i = 1, select("#", ...) do
+		local v = select(i, ...)
+		if type(v) == "string" and not ns.IsSecret(v) and v == guid then return true end
+	end
+	return false
+end
+
+-- Sync starts only when the roster proves which member we are. First proof: exactly one roster row
+-- carries our own GUID (in any of its values; on Forever 1.60.1 it is the 17th) and its name does
+-- not contradict the name we have (it is that name, or that name with more parts). Two rows with
+-- it, or a contradicting name, prove nothing. Without a readable GUID in the roster, a row must
+-- carry exactly our name: a first name alone is never taken as proof, not even when one member
+-- has it, since a roster read in parts may list only some of them. We wait for a fuller name or
+-- roster meanwhile (/kht diag counts meUnresolved and names the proof: identity=guid or name).
 local function resolveMe()
 	local n = ns.Call(_G.GetNumGuildMembers) or 0
+	local guid = ns.Call(_G.UnitGUID, "player")
+	if type(guid) == "string" and not ns.IsSecret(guid) and guid ~= "" then
+		local key, display, rows = nil, nil, 0
+		for i = 1, n do
+			if carries(guid, ns.Call(_G.GetGuildRosterInfo, i)) then
+				rows = rows + 1
+				key, display = ns.NameKey((ns.Call(_G.GetGuildRosterInfo, i)))
+			end
+		end
+		local have = ns.me.key
+		if rows == 1 and key and (key == have or key:sub(1, #have + 1) == have .. " ") then
+			ns.me.key, ns.me.display, ns.identityProof = key, display or ns.me.display, "guid"
+			return true
+		end
+		if rows > 0 then ns.Count("meUnresolved"); return false end
+	end
 	for i = 1, n do
-		if ns.NameKey((ns.Call(_G.GetGuildRosterInfo, i))) == ns.me.key then return true end
+		if ns.NameKey((ns.Call(_G.GetGuildRosterInfo, i))) == ns.me.key then ns.identityProof = "name"; return true end
 	end
 	ns.Count("meUnresolved")
 	return false
