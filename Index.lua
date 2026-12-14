@@ -180,7 +180,7 @@ function Index.Crafters(itemID) return crafts[itemID] end
 function Index.SpellCrafters(spell) return spells[spell] end
 
 ---------------------------------------------------------------------------
--- Tooltip lines, cached per item until the next index change
+-- Tooltip lines, cached per item until the next index, record or roster change
 ---------------------------------------------------------------------------
 local MAX_NAMES = 4
 
@@ -324,6 +324,9 @@ ns.On("HMD_READY", function()
 	if g then Index.Rebuild(g.recs) end
 end)
 ns.On("HMD_RECORD", function(coll, key)
+	tipCache = {}   -- a profile carries the name a tooltip shows
 	local g = ns.GuildDB()
 	if g then Index.Update(coll, key, g.recs[coll][key]) end
 end)
+-- who is online (the tooltip's order) and who is listed come from the roster
+ns.On("HMD_ROSTER", function() tipCache = {} end)
