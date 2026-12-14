@@ -12,6 +12,7 @@ local Index = ns.Index
 local profCache = {}   -- profession -> { entries, sorted, missing }
 local itemCache        -- classID -> { id, label, entries, sorted, missing }
 local classes = {}     -- itemID -> { id, label }
+local unresolved = {}  -- itemID -> true: grouped as "Other" (or by its recipe's name) for want of class data
 
 -- The client's instant data for an item (no server query), cached once known:
 -- { id = classID, label = class name, sub = subclassID, subLabel, slot = equip slot token }.
@@ -94,7 +95,7 @@ end
 
 local function sync()
 	local dirty = Index.TakeDirty()
-	if dirty.all then profCache, itemCache = {}, nil; return end
+	if dirty.all then profCache, itemCache, unresolved = {}, nil, {}; return end
 	for gid in pairs(dirty) do
 		if gid == "items" then itemCache = nil
 		else
@@ -110,6 +111,7 @@ local function profGroups(name, names)
 	if not subs then
 		subs = {}
 		for _, e in pairs(Index.Professions()[name] or {}) do
+			if not e.cat and e.item and not instant(e.item) then unresolved[e.item] = true end
 			local g = Browse.GroupFor(subs, Browse.RecipeKind(e, names))
 			g.entries[#g.entries + 1] = { spell = e.spell, item = e.item, who = e.who }
 		end
@@ -123,6 +125,7 @@ local function itemGroups()
 		itemCache = {}
 		for id, who in pairs(Index.Items()) do
 			local c = Browse.ItemClass(id)
+			if c.id == -1 then unresolved[id] = true end
 			local g = Browse.GroupFor(itemCache, c.id, c.label)
 			g.entries[#g.entries + 1] = { item = id, who = who }
 		end
@@ -152,8 +155,15 @@ local function sortGroup(g, names)
 	g.sorted, g.missing = true, missing
 end
 
--- Item or spell names arrived: groups that sorted unnamed entries last sort again when shown.
+-- Item or spell names arrived: groups that sorted unnamed entries last sort again when shown, and
+-- when an item grouped for want of class data now has it, the groups are built again (the item
+-- leaves "Other"). Returns true then: the visible rows need a new model, not just a repaint.
 function Browse.NamesChanged()
+	local regroup = false
+	for id in pairs(unresolved) do
+		if instant(id) then unresolved[id] = nil; regroup = true end
+	end
+	if regroup then profCache, itemCache = {}, nil; return true end
 	for _, subs in pairs(profCache) do
 		for _, g in pairs(subs) do if g.missing then g.sorted = false end end
 	end

@@ -265,10 +265,15 @@ ns.commands.buscar = function(rest) UI.SearchFor(rest) end
 ns.commands.search = ns.commands.buscar
 
 -- Item data arrives after the client asked the server for it. Search mode searches again (the
--- name decides the match); browse mode only refills the visible rows, and groups that sorted
--- unnamed items last sort again on the next refresh.
+-- name decides the match); browse mode refills the visible rows, and groups that sorted unnamed
+-- items last sort again on the next refresh; an item whose class just arrived regroups the list.
+local regroup = false   -- an item of the merged events regrouped the list
 ns.On("GET_ITEM_INFO_RECEIVED", function()
 	if UI.waitingNames then ns.Debounce("names", 0.5, UI.Refresh); return end
-	Browse.NamesChanged()
-	if list and list.frame:IsVisible() then ns.Debounce("names", 0.5, function() list:Refresh() end) end
+	regroup = Browse.NamesChanged() or regroup
+	if list and list.frame:IsVisible() then
+		ns.Debounce("names", 0.5, function()
+			if regroup then regroup = false; UI.Refresh() else list:Refresh() end
+		end)
+	end
 end)
