@@ -44,7 +44,17 @@ local function remove(key, coll)
 		end
 		for _, item in ipairs(c.ri or {}) do
 			local t = crafts[item]
-			if t then t[key] = nil; if next(t) == nil then crafts[item] = nil end end
+			if t then
+				local rid = t[key]
+				t[key] = nil
+				if next(t) == nil then crafts[item] = nil end
+				-- the spell's output mapping lasts while some crafter still gives that output
+				if rid and rid > 0 and spellItem[rid] == item then
+					local live = false
+					for _, r in pairs(crafts[item] or {}) do if r == rid then live = true; break end end
+					if not live then spellItem[rid] = nil end
+				end
+			end
 		end
 		for _, pr in ipairs(c.rp or {}) do
 			local group = profs[pr[1]]
@@ -248,10 +258,17 @@ function Index.Search(q, names, online)
 		end
 		for key, rid in pairs(crafts[id] or {}) do out[#out + 1] = { kind = "craft", key = key, item = id, spell = rid > 0 and rid or nil, count = 0 } end
 	end
+	-- the spell's crafted item (holders and crafters) when known, plus its crafters whose client
+	-- gave no output for it
 	local function addSpell(rid)
-		local item = spellItem[rid]
-		if item and item > 0 then return addItem(item) end
-		for key in pairs(spells[rid] or {}) do out[#out + 1] = { kind = "craft", key = key, spell = rid, count = 0 } end
+		local item, covered = spellItem[rid], {}
+		if item and item > 0 then
+			for key, r in pairs(crafts[item] or {}) do if r == rid then covered[key] = true end end
+			addItem(item)
+		end
+		for key in pairs(spells[rid] or {}) do
+			if not covered[key] then out[#out + 1] = { kind = "craft", key = key, spell = rid, count = 0 } end
+		end
 	end
 	if not q then return out, 0 end
 	if q.item then addItem(q.item)
