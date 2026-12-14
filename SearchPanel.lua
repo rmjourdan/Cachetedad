@@ -13,6 +13,9 @@ local list, box, empty, status, catBtn, memberBtn, onlineBtn
 local query = ""
 local reset = true
 local seen = {}   -- key -> seconds since last online, from the roster, per refresh
+local searched     -- the text search and filters the list shows the result of
+local searchFooter -- and the footer that result wrote
+local afterCombat  -- a text search was not run again in combat: run it when combat ends
 local INDENT = 12
 
 -- icon slot, item, tag, who, count, when
@@ -62,16 +65,25 @@ local function refresh(_, f)
 	seen = {}
 	for _, row in ipairs(Roster.Rows()) do seen[row.key] = row.seen end
 	local q = Index.ParseQuery(query)
-	if q then
+	-- A text search reads every item's name: in combat it is not run again for an update that is
+	-- not the player's (a record, the roster, item data); the result shown stays until combat ends.
+	local sig = q and q.text and table.concat({ query, tostring(st.cat), tostring(st.member), tostring(st.online) }, "\001")
+	if sig and sig == searched and ns.Call(_G.InCombatLockdown) then
+		afterCombat = true
+		f.footer:SetText(searchFooter)
+	elseif q then
+		searched = sig
 		local kept, missing, total, matched = Index.Search(q, names, Roster.IsOnline,
 			function(r) return Browse.Accept(r, st, Roster.IsOnline, names) end)
 		list:SetData(kept, reset)
 		-- results hidden by a filter are not "nobody has it"
 		empty:SetText(#kept == 0 and (matched > 0 and L.BROWSE_NONE or L.SEARCH_NONE) or "")
-		f.footer:SetText(total > #kept and (L.SEARCH_FOOTER .. "  -  " .. L.SEARCH_MORE:format(#kept, total)) or L.SEARCH_FOOTER)
+		searchFooter = total > #kept and (L.SEARCH_FOOTER .. "  -  " .. L.SEARCH_MORE:format(#kept, total)) or L.SEARCH_FOOTER
+		f.footer:SetText(searchFooter)
 		-- Names of items never seen on this client load later: search again when they arrive.
 		UI.waitingNames = missing > 0
-	else
+	elseif not sig then
+		searched = nil
 		local rows = Browse.Rows(st, { names = names, online = Roster.IsOnline })
 		list:SetData(rows, reset)
 		local filtered = st.cat or st.member or st.online
@@ -262,6 +274,9 @@ function UI.SearchFor(text)
 	if box then box:SetText(text or ""); query = text or ""; filtered() end
 end
 ns.commands.buscar = function(rest) UI.SearchFor(rest) end
+ns.On("PLAYER_REGEN_ENABLED", function()
+	if afterCombat then afterCombat = false; searched = nil; UI.Refresh() end
+end)
 ns.commands.search = ns.commands.buscar
 
 -- Item data arrives after the client asked the server for it. Search mode searches again (the
