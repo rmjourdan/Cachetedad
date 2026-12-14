@@ -61,6 +61,14 @@ function ns.Clean(v)
 	return v
 end
 
+-- v when it is a usable number (not NaN, not infinite, within the range a double counts exactly),
+-- else nil. Peer data and saved data go through it before they are compared, sorted or used as keys.
+local BOUND = 2 ^ 53
+function ns.Finite(v)
+	if type(v) == "number" and v == v and v > -BOUND and v < BOUND then return v end
+	return nil
+end
+
 do
 	local get = (C_AddOns and C_AddOns.GetAddOnMetadata) or _G.GetAddOnMetadata
 	local v = ns.Call(get, ADDON, "Version")
