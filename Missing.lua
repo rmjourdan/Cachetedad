@@ -237,6 +237,10 @@ function Missing.Capture(prof)
 	for _, e in ipairs(prev or {}) do
 		if type(e) == "table" and not answered[e.s] and #list < MAX_MISSING then list[#list + 1] = e end
 	end
+	-- what this read could not say about a recipe (no schematic, no name, ...) comes from the
+	-- last read of the same spell, so a partial answer never turns a known output into 0
+	local was = {}
+	for _, e in ipairs(prev or {}) do if type(e) == "table" and e.s ~= nil then was[e.s] = e end end
 	for _, p in ipairs(infos) do
 		local id, info = p[1], p[2]
 		if info.learned == false and #list < MAX_MISSING then
@@ -244,9 +248,12 @@ function Missing.Capture(prof)
 			local item = type(sch) == "table" and ns.Clean(sch.outputItemID) or 0
 			local n, t = named(info.name), ns.Clean(info.maxTrivialLevel)
 			local c = ns.Clean(info.categoryID)
-			list[#list + 1] = { s = id, i = type(item) == "number" and item or 0, src = plain(ns.Call(T.GetRecipeSourceText, id)),
-				n = n, t = type(t) == "number" and t > 0 and t or nil, v = (n and learnedNames[n]) and 1 or nil,
-				w = (n and not learnedNames[n] and unlearnedNames[n] > 1) and 1 or nil, c = type(c) == "number" and c > 0 and c or nil }
+			local o = was[id] or {}
+			item = type(item) == "number" and item > 0 and item or (type(o.i) == "number" and o.i) or 0
+			list[#list + 1] = { s = id, i = item, src = plain(ns.Call(T.GetRecipeSourceText, id)) or o.src,
+				n = n or o.n, t = type(t) == "number" and t > 0 and t or o.t, v = (n and learnedNames[n]) and 1 or (not n and o.v) or nil,
+				w = (n and not learnedNames[n] and unlearnedNames[n] > 1) and 1 or (not n and o.w) or nil,
+				c = type(c) == "number" and c > 0 and c or o.c }
 		end
 	end
 	-- an empty answer after a full one is a window still loading, not every recipe learned

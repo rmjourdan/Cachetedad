@@ -550,12 +550,14 @@ end
 -- reads a record without them by deriving groups from the crafted item.
 local RECORD_VERSION = 2
 
--- A read that is not the whole list changes only what it saw. A recipe is its spell, or its
--- crafted item when the client gave no spell. Each recipe the read lists replaces the previous
--- entry of the same recipe, keeping that entry's crafted item and category where the read has
--- none; a spell the read says is not learned (drop[spell]) goes; every other previous recipe
--- stays. The previous order first, then new recipes. old: the previous entry of the same
--- profession. Returns the merged x, c, cn.
+-- A recipe is its spell, or its crafted item when the client gave no spell. Each recipe the read
+-- lists replaces the previous entry of the same recipe, keeping that entry's crafted item and
+-- category where the read has none (a spell-only read never turns a known output into 0). A
+-- read that is not the whole list (drop: a table) changes only what it saw: a spell it says is
+-- not learned (drop[spell]) goes, every other previous recipe stays, as many as fit next to the
+-- read's own recipes under the cap. A whole read (drop nil) keeps only what it lists. The
+-- previous order first, then new recipes; category names no recipe uses are left out. old: the
+-- previous entry of the same profession. Returns the merged x, c, cn.
 local function mergeRecipes(old, x, c, cn, drop)
 	local ox = type(old.x) == "table" and old.x or {}
 	local oc = type(old.c) == "table" and old.c or nil
@@ -572,11 +574,12 @@ local function mergeRecipes(old, x, c, cn, drop)
 		nx[#nx + 1], nx[#nx + 2] = spell, item
 		if nc then nc[#nc + 1] = cat end
 	end
+	local room = MAX_RECIPES - #order   -- the read's own recipes always fit; kept ones fill the rest
 	for i = 1, #ox - 1, 2 do
 		local spell, item, cat = ox[i], ox[i + 1], oc and oc[(i + 1) / 2] or 0
 		local id, e = rid(spell, item), new[rid(spell, item)]
 		if e then add(id, spell, e[2] ~= 0 and e[2] or item, e[3] ~= 0 and e[3] or cat)
-		elseif not drop[spell] then add(id, spell, item, cat) end
+		elseif drop and not drop[spell] and room > 0 and not seen[id] then room = room - 1; add(id, spell, item, cat) end
 	end
 	for _, id in ipairs(order) do local e = new[id]; add(id, e[1], e[2], e[3]) end
 	local names = type(old.cn) == "table" and old.cn or nil
@@ -588,10 +591,18 @@ local function mergeRecipes(old, x, c, cn, drop)
 		end
 		cn = all
 	end
-	return nx, nc, cn or names
+	cn = cn or names
+	if cn then
+		local used, kept = {}, {}
+		for _, v in ipairs(nc or {}) do used[v] = true end
+		for i = 1, #cn - 1, 2 do if used[cn[i]] then kept[#kept + 1] = cn[i]; kept[#kept + 1] = cn[i + 1] end end
+		cn = #kept > 0 and kept or nil
+	end
+	return nx, nc, cn
 end
 
--- keep: nil when the read is the whole list (it replaces the last one), else the spells to drop
+-- keep: nil when the read is the whole list (it replaces the last one but for outputs and
+-- categories it could not read), else the spells to drop
 -- from the merge with the last read (see mergeRecipes).
 function Collect.PublishRecipes(name, x, c, cn, keep)
 	if not (ns.ready and validName(name)) then return end
@@ -600,10 +611,8 @@ function Collect.PublishRecipes(name, x, c, cn, keep)
 	local old = own and { d = own }
 	local known = {}
 	for _, p in ipairs(Collect.Professions()) do known[p.n] = true end
-	if keep then
-		for _, e in ipairs(old and type(old.d) == "table" and type(old.d.pr) == "table" and old.d.pr or {}) do
-			if type(e) == "table" and e.n == name then x, c, cn = mergeRecipes(e, x, c, cn, keep) end
-		end
+	for _, e in ipairs(old and type(old.d) == "table" and type(old.d.pr) == "table" and old.d.pr or {}) do
+		if type(e) == "table" and e.n == name then x, c, cn = mergeRecipes(e, x, c, cn, keep) end
 	end
 	local pr = { { n = name, at = ns.Now(), x = x, c = c, cn = cn } }
 	for _, e in ipairs(old and type(old.d) == "table" and type(old.d.pr) == "table" and old.d.pr or {}) do
@@ -623,6 +632,31 @@ function Collect.PublishRecipes(name, x, c, cn, keep)
 	end
 	ns.Sync.Publish("r", { v = RECORD_VERSION, pr = pr })
 end
+
+-- A profession the skill list no longer has leaves our recipes as soon as the list says so, so
+-- relearning it starts from its next read instead of merging with the old book. The evidence is
+-- the skill list, never a recipe read (one may be filtered, short or all not-learned), and only
+-- a list whose every profession is readable counts.
+local function professionNames()
+	local list, out = { ns.Call(_G.GetProfessions) }, {}
+	for slot = 1, 6 do
+		if list[slot] then
+			local name = ns.Clean(ns.Call(_G.GetProfessionInfo, list[slot]))
+			if not validName(name) then return nil end
+			out[name] = true
+		end
+	end
+	return next(out) and out or nil
+end
+function Collect.PruneRecipes()
+	local have = ns.ready and professionNames()
+	local own = have and ns.Sync.OwnData(ns.GuildDB(), "r")
+	if not (own and type(own.pr) == "table") then return end
+	local pr = {}
+	for _, e in ipairs(own.pr) do if type(e) == "table" and have[e.n] then pr[#pr + 1] = e end end
+	if #pr < #own.pr then ns.Sync.Publish("r", { v = RECORD_VERSION, pr = pr }) end
+end
+ns.On("SKILL_LINES_CHANGED", function() if ns.ready then ns.Idle("recipeProfessions", 5, Collect.PruneRecipes) end end)
 
 -- Read soon after the window opens or changes (it may be closed again within seconds).
 local function scanSoon(key, read)
